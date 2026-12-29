@@ -1,0 +1,28 @@
+{
+  "name": "pelican-lab",
+  "version": "1.0.0",
+  "description": "Interactive Three.js reaction-wheel bicycle simulator with a pedaling pelican, CAD exports and an ESP32-S3 prototype.",
+  "scripts": {
+    "test": "node test.mjs",
+    "build": "node build.mjs",
+    "start": "node server.mjs"
+  },
+  "keywords": [],
+  "author": "weepwood",
+  "type": "module",
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "fflate": "^0.8.4",
+    "lucide": "^1.96.0",
+    "three": "^0.180.0"
+  },
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/weepwood/pelican-lab.git"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

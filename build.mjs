@@ -1,0 +1,55 @@
+import { build } from 'esbuild'
+import fs from 'node:fs'
+
+const read = (path) => fs.readFileSync(path, 'utf8').replaceAll('\r\n', '\n')
+const bundle = await build({
+  entryPoints: ['src/app.js'],
+  write: false,
+  format: 'iife',
+  bundle: true,
+  minify: true,
+  legalComments: 'inline',
+})
+
+// The offline application can export its own source. Never embed local logs,
+// device credentials, or untracked CAD backups from the working directory.
+const manifest = [
+  'hardware/generate.mjs',
+  'hardware/header.csv',
+  'hardware/layout.svg',
+  'hardware/PB01-cache.lib',
+  'hardware/PB01.kicad_pcb',
+  'hardware/PB01.sch',
+  'hardware/pins.json',
+  'hardware/README.md',
+  'hardware/sym-lib-table',
+  'hardware/wiring.svg',
+  'firmware/platformio.ini',
+  'firmware/README.md',
+  'firmware/src/main.cpp',
+  'firmware/src/remote.h',
+  'src/app.js',
+  'src/model.js',
+  'src/scene.js',
+  'src/sim.js',
+  'src/style.css',
+  'web/remote.html',
+  'README.md',
+  'package.json',
+  'package-lock.json',
+  'build.mjs',
+  'server.mjs',
+  'test.mjs',
+  'LICENSE',
+  'LICENSES.txt',
+]
+const files = Object.fromEntries(manifest.map((path) => [path, read(path)]))
+const html =
+  '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pelican Lab · 鹈鹕自平衡自行车</title><style>' +
+  read('src/style.css') +
+  '</style></head><body><script>const ASSETS=' +
+  JSON.stringify(files).replaceAll('<', '\\u003c') +
+  ';' +
+  bundle.outputFiles[0].text.replace(/<\\?\/script/gi, '<\\/script') +
+  '</script></body></html>'
+fs.writeFileSync('index.html', html + '\n')
