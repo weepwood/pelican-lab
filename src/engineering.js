@@ -195,9 +195,12 @@ export function inspect(p) {
   check('平衡电机 / 壳内壁', cavity(12.5) - 22)
   check('飞轮 / 电机端面', 12.3 - 10.5)
   if (p.boardInside) {
-    check('板卡远角 / 壳内壁', cavity(30) - Math.hypot(25.7, 31))
+    check(
+      '板卡远角 / 壳内壁',
+      Math.min(cavity(30) - Math.hypot(25.7, 31), cavity(30) - Math.hypot(10.9, 34.5)),
+    )
     check('板卡 / 电机端板', 16 - 15.5)
-    check('USB 直插 / 壳内壁', cavity(30) - Math.hypot(31 + 20, 6), '预留 20 mm，需另开插口')
+    check('USB 直插 / 壳内壁', cavity(30) - Math.hypot(34.5 + 20, 10.9), '预留 20 mm，需另开插口')
     check('板端排线 / 壳内壁', cavity(30) - Math.hypot(25.7 + 6, 11))
   } else {
     check('板卡 / 后箱', Math.abs(pcb[0] - (A - 33)) - 7 - 34)

@@ -31,6 +31,11 @@ const manifest = [
   'firmware/src/main.cpp',
   'firmware/src/remote.h',
   'src/app.js',
+  'src/guide.js',
+  'src/guide.css',
+  'src/catalog.js',
+  'src/chapters.js',
+  'src/illustrations.js',
   'src/model.js',
   'src/engineering.js',
   'src/step.js',
@@ -57,6 +62,7 @@ const files = Object.fromEntries(manifest.map((path) => [path, read(path)]))
 const html =
   '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pelican Lab · 鹈鹕自平衡自行车</title><style>' +
   read('src/style.css') +
+  read('src/guide.css') +
   '</style></head><body><script>const ASSETS=' +
   JSON.stringify(files).replaceAll('<', '\\u003c') +
   ';' +

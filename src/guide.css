@@ -1,0 +1,890 @@
+#buildGuide {
+  max-width: 1360px;
+  padding-top: 26px;
+  padding-bottom: 50px;
+  --mint: #e6f6f3;
+  --edge: #e0e8ea;
+}
+#buildGuide a {
+  text-decoration: none;
+  color: var(--teal);
+  font-weight: 600;
+}
+#buildGuide a:hover {
+  color: #005c57;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+#buildGuide :focus-visible {
+  outline: 2px solid #0c978e;
+  outline-offset: 1px;
+}
+.guideHeading,
+.gTitle,
+.gStats,
+.gFooter {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.gKicker {
+  font:
+    600 12px/1.6 Consolas,
+    'Microsoft YaHei UI',
+    monospace;
+  letter-spacing: 1px;
+  color: var(--teal);
+}
+.guideHeading h1 {
+  font-size: 27px;
+  letter-spacing: 0.3px;
+}
+.gActions,
+.gTabs,
+.gTabs a,
+.gGuideLink,
+.gTag,
+.gThumb,
+.gSearch,
+.gCats,
+.gQty,
+.gSteps a,
+.gStats label,
+.gFlow,
+.gTags {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.gTabs {
+  gap: 34px;
+  border-bottom: 1px solid #d6e1e3;
+  margin: 8px 0 20px;
+}
+#buildGuide .gTabs a {
+  height: 49px;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -1px;
+  color: #596e78;
+  font-size: 15px;
+}
+#buildGuide .gTabs a:hover,
+#buildGuide .gTabs a[aria-current] {
+  border-color: var(--teal);
+  color: var(--teal);
+  text-decoration: none;
+}
+.gTabs span {
+  font:
+    600 12px Consolas,
+    monospace;
+  border-radius: 10px;
+  padding: 3px 7px;
+  background: #dfe9e9;
+}
+.gTabs [aria-current] span {
+  background: #ccece6;
+}
+.guideGrid {
+  display: grid;
+  grid-template-columns: clamp(325px, 31%, 408px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.indexBox,
+.gArticle {
+  border: 1px solid var(--edge);
+  border-radius: 17px;
+  min-width: 0;
+  background: white;
+  box-shadow: 0 3px 7px #203e4805;
+}
+.indexBox {
+  position: sticky;
+  top: 12px;
+  overflow: hidden;
+}
+.indexBox:has(#gItems) {
+  display: flex;
+  flex-direction: column;
+  height: clamp(540px, calc(100dvh - 267px), 830px);
+}
+.gFilter {
+  padding: 16px 16px 11px;
+  border-bottom: 1px solid var(--edge);
+}
+.gSearch {
+  border: 1px solid #d6e1e4;
+  border-radius: 9px;
+  padding: 0 11px;
+  color: var(--dim);
+  height: 40px;
+  background: #f8fafb;
+}
+.gSearch:focus-within {
+  border-color: var(--teal);
+}
+#buildGuide #gQuery {
+  background: none;
+  border: 0;
+  outline: 0;
+  width: 100%;
+  min-width: 0;
+  color: var(--ink);
+  padding: 0;
+  font-size: 14px;
+}
+.gCats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 13px 0 14px;
+  gap: 6px;
+}
+.gCats button {
+  font-size: 13px;
+  border-color: transparent;
+  color: #455e69;
+  background: #f3f6f7;
+  padding: 6px 1px;
+  border-radius: 7px;
+}
+.gCats button[aria-pressed='true'],
+.gCats button:hover,
+.picked[aria-pressed='true'] {
+  color: var(--teal);
+  border-color: #aedfd5;
+  background: var(--mint);
+}
+.gStats {
+  font-size: 12px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.gStats label {
+  gap: 6px;
+  cursor: pointer;
+  color: #465965;
+}
+#buildGuide input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--teal);
+  flex: none;
+}
+#gProgress {
+  color: var(--teal);
+  font-weight: 600;
+}
+#gItems {
+  position: relative;
+  overflow: auto;
+  min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: #ccdada transparent;
+}
+#gItems button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr) auto;
+  text-align: left;
+  gap: 12px;
+  justify-content: start;
+  padding: 12px 14px;
+  border: none;
+  border-bottom: 1px solid #edf2f3;
+  border-radius: 0;
+  font-weight: 400;
+}
+#gItems button[aria-pressed='true'] {
+  background: #e9f7f4;
+  box-shadow: inset 4px 0 var(--teal);
+  color: #006d65;
+}
+#gItems button:focus-visible {
+  outline-offset: -3px;
+}
+.gThumb {
+  justify-content: center;
+  background: #f3f6f7;
+  border-radius: 8px;
+  height: 46px;
+}
+[aria-pressed='true'] .gThumb {
+  background: white;
+}
+.gThumb svg {
+  width: 90%;
+  height: 90%;
+}
+.gLabel > * {
+  display: block;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  line-height: 1.6;
+}
+.gLabel b {
+  font-size: 14px;
+}
+.gLabel small {
+  font-size: 12px;
+  color: #647780;
+}
+.gQty {
+  font-size: 12px;
+  color: var(--dim);
+}
+.gQty svg {
+  color: var(--teal);
+}
+.gArticle {
+  padding: 24px 28px;
+}
+.gTitle {
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+.gTitle h2 {
+  font-size: 24px;
+  line-height: 1.4;
+  margin: 4px 0;
+}
+.gTitle p,
+.gSteps p {
+  color: var(--dim);
+}
+.gTitle button,
+.gTitle > a {
+  margin-top: 4px;
+  flex-shrink: 0;
+}
+.gFigure,
+.gDiagram {
+  display: grid;
+  place-items: center;
+  position: relative;
+  overflow: hidden;
+  margin: 18px 0 0;
+  border: 1px solid #e4ebee;
+  border-radius: 12px;
+  background: #f6f9fa;
+}
+.gFigure {
+  background:
+    radial-gradient(#dbe7e8 0.85px, transparent 0.95px) 0 0/15px 15px,
+    #f5f9fa;
+  height: clamp(235px, 30vh, 320px);
+}
+.gFigure > span {
+  position: absolute;
+  left: 14px;
+  top: 11px;
+  font-size: 12px;
+  color: #607680;
+}
+.gFigure > svg,
+.gFigure > canvas {
+  position: absolute;
+  width: 94%;
+  height: 91%;
+  object-fit: contain;
+  top: 6%;
+  pointer-events: none;
+}
+.gDiagram > svg {
+  width: 100%;
+  max-height: 310px;
+  height: auto;
+}
+.gFigure > button,
+.gDiagram > button {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 8px;
+  color: #537079;
+  background: #ffffffea;
+}
+.gWide {
+  overflow: auto;
+  margin-top: 12px;
+}
+.gWide > svg,
+.gWide > canvas {
+  min-width: 660px;
+  width: 100%;
+  max-height: 78vh;
+  height: auto;
+  object-fit: contain;
+}
+.gSpecs {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 0.54fr;
+  gap: 18px;
+  border-bottom: 1px solid var(--edge);
+  padding: 0 0 17px;
+  margin: 19px 0;
+  overflow-wrap: anywhere;
+}
+.gSpecs > div + div {
+  border-left: 1px solid var(--edge);
+  padding-left: 18px;
+}
+.gSpecs dt {
+  font-size: 12px;
+  color: var(--dim);
+  margin-bottom: 5px;
+}
+.gSpecs dd {
+  margin: 0;
+  font-weight: 600;
+  font-size: 15px;
+}
+.gFacts p {
+  display: grid;
+  grid-template-columns: 48px 1fr;
+  line-height: 1.8;
+  color: #405460;
+  margin: 9px 0;
+}
+.gFacts strong {
+  color: var(--ink);
+}
+.gTags {
+  flex-wrap: wrap;
+  margin-top: 15px;
+  gap: 6px;
+}
+#buildGuide .gTag {
+  display: inline-flex;
+  font-size: 13px;
+  gap: 3px;
+  padding: 3px 8px;
+  background: #eaf6f4;
+  border-radius: 6px;
+  font-weight: 500;
+}
+.gFacts a {
+  margin: 0 7px 4px 0;
+}
+.gFooter {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--edge);
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+.gFooter :last-child:not(:only-child).gGuideLink,
+.gFooter a + button {
+  margin-left: auto;
+}
+.gGuideLink {
+  gap: 5px;
+  min-height: 36px;
+}
+.gEmpty {
+  padding: 90px 0;
+  text-align: center;
+  color: var(--dim);
+}
+.gEmpty h2 {
+  color: var(--ink);
+  margin: 10px 0;
+}
+.gEmpty button {
+  margin-top: 20px;
+}
+.gSteps {
+  padding: 21px 18px;
+}
+.gSteps .row span {
+  font-size: 13px;
+  color: var(--teal);
+}
+.gSteps progress {
+  width: 100%;
+  height: 6px;
+  display: block;
+  appearance: none;
+  margin: 12px 0 18px;
+  border: 0;
+  border-radius: 5px;
+  overflow: hidden;
+  accent-color: var(--teal);
+}
+.gSteps progress::-webkit-progress-bar {
+  background: #e5eeee;
+}
+.gSteps progress::-webkit-progress-value {
+  background: var(--teal);
+}
+#buildGuide .gSteps a {
+  padding: 11px;
+  border-radius: 9px;
+  color: #4b606b;
+  gap: 12px;
+  font-size: 15px;
+}
+#buildGuide .gSteps a[aria-current],
+#buildGuide .gSteps a:hover {
+  background: var(--mint);
+  color: var(--teal);
+  text-decoration: none;
+}
+.gSteps a > span {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  font:
+    600 13px Consolas,
+    monospace;
+  background: #eff3f5;
+}
+.gSteps a[aria-current] > span {
+  background: var(--teal);
+  color: white;
+}
+.gSteps a > svg {
+  margin-left: auto;
+}
+.gSteps p {
+  font-size: 13px;
+  margin: 16px 5px 0;
+}
+.gCaution,
+.gVerify {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  background: #fff6e6;
+  border-radius: 9px;
+  padding: 13px 15px;
+  margin-top: 16px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #885715;
+}
+.gCaution svg,
+.gVerify input[type='checkbox'] {
+  margin-top: 3px !important;
+}
+.indexBox .gCaution {
+  margin: 0 17px 17px;
+}
+.gVerify {
+  background: #ecf7f5;
+  color: #225e5c;
+  cursor: pointer;
+  font-size: 14px;
+}
+.gInstructions {
+  padding: 0;
+  margin: 20px 0 18px;
+  list-style: none;
+  counter-reset: instruction;
+}
+.gInstructions li {
+  counter-increment: instruction;
+  margin: 10px 0;
+  line-height: 1.8;
+  padding-left: 34px;
+  position: relative;
+  overflow-wrap: anywhere;
+}
+.gInstructions li:before {
+  content: counter(instruction);
+  display: grid;
+  place-items: center;
+  color: var(--teal);
+  background: #edf5f4;
+  font:
+    600 13px Consolas,
+    monospace;
+  width: 23px;
+  height: 23px;
+  border-radius: 7px;
+  position: absolute;
+  left: 0;
+  top: 1px;
+}
+.gCode {
+  position: relative;
+}
+.gCode button {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  font-size: 12px;
+  padding: 5px 8px;
+  background: #29414b;
+  color: white;
+  border: 0;
+}
+.gCode pre,
+.gWide pre {
+  font:
+    13px/1.8 Consolas,
+    monospace;
+  background: #182f39;
+  color: #e1f4f4;
+  overflow: auto;
+  padding: 18px 90px 18px 16px;
+  border-radius: 10px;
+}
+.gWide pre {
+  margin: 0;
+  padding: 12px;
+  max-height: 72vh;
+}
+.gFlow {
+  justify-content: center;
+  color: var(--teal);
+  margin-top: 20px;
+  flex-wrap: wrap;
+}
+.gFlow span {
+  background: #edf5f5;
+  border-radius: 8px;
+  padding: 10px;
+  font-weight: 600;
+}
+.gRefs {
+  font-size: 12px;
+  line-height: 2;
+  color: var(--dim);
+  margin-top: 15px;
+}
+.gTags + .row,
+.gArticle > table {
+  margin-top: 20px;
+}
+.gTable {
+  overflow: auto;
+  max-height: 360px;
+  margin-top: 10px;
+}
+.gTable th {
+  position: sticky;
+  top: 0;
+}
+.gTable table {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.gTable tr:nth-child(even) {
+  background: #f7fafa;
+}
+#gPrint {
+  display: none;
+}
+@media (max-width: 1220px) and (min-width: 801px) {
+  header {
+    gap: 18px;
+  }
+  nav {
+    gap: 12px;
+  }
+  nav button {
+    gap: 6px;
+  }
+}
+@media (max-width: 1050px) {
+  nav button svg {
+    display: none;
+  }
+}
+@media (max-width: 960px) {
+  .gArticle {
+    padding: 18px;
+  }
+  .guideGrid {
+    gap: 13px;
+  }
+  .gSpecs {
+    gap: 10px;
+  }
+  .gSpecs > div + div {
+    padding-left: 10px;
+  }
+  .gTitle h2 {
+    font-size: 21px;
+  }
+  .gTitle button {
+    font-size: 13px;
+    padding: 7px;
+  }
+}
+@media (max-width: 800px) {
+  #buildGuide {
+    padding: 17px 12px 38px;
+  }
+  .guideHeading h1 {
+    font-size: 21px;
+  }
+  .gKicker {
+    font-size: 11px;
+  }
+  .gTabs {
+    justify-content: space-between;
+    gap: 0;
+    margin: 6px 0 13px;
+  }
+  .gTabs span {
+    display: none;
+  }
+  #buildGuide .gTabs a {
+    font-size: 14px;
+    gap: 5px;
+    height: 44px;
+  }
+  .guideGrid {
+    display: block;
+  }
+  .indexBox {
+    position: static;
+    margin-bottom: 14px;
+  }
+  .indexBox:has(#gItems) {
+    height: 364px;
+  }
+  .gFilter {
+    padding: 11px 13px;
+  }
+  .gCats {
+    margin: 9px 0;
+  }
+  .gSearch {
+    height: 36px;
+  }
+  #gItems button {
+    padding: 8px 13px;
+  }
+  .gArticle {
+    scroll-margin-top: 8px;
+  }
+  .gSteps {
+    padding: 14px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3px;
+  }
+  .gSteps .row,
+  .gSteps progress,
+  .gSteps p {
+    grid-column: 1/-1;
+  }
+  .gSteps progress {
+    margin: 6px 0;
+  }
+  .gSteps p {
+    margin: 9px 0 0;
+    font-size: 12px;
+  }
+  #buildGuide .gSteps a {
+    font-size: 13px;
+    gap: 5px;
+    padding: 7px 4px;
+  }
+  .gSteps a > svg {
+    display: none;
+  }
+  .gSteps a > span {
+    flex-shrink: 0;
+    width: 22px;
+    height: 22px;
+    font-size: 11px;
+  }
+  .indexBox .gCaution {
+    margin: 0 12px 12px;
+    padding: 10px 12px;
+  }
+  .gFooter {
+    gap: 9px;
+  }
+  .gTable {
+    max-height: 300px;
+  }
+}
+@media (max-width: 540px) {
+  nav button {
+    font-size: 12px;
+    padding: 0;
+  }
+  .gActions button,
+  .gFooter button {
+    padding: 7px 9px;
+    gap: 4px;
+    font-size: 13px;
+  }
+  .gActions {
+    gap: 5px;
+  }
+  .gActions #printGuide svg {
+    display: none;
+  }
+  .gFigure {
+    height: 205px;
+  }
+  .gFigure > svg,
+  .gFigure > canvas {
+    top: 13%;
+    height: 83%;
+    width: 100%;
+  }
+  .gFigure > button,
+  .gDiagram > button {
+    padding: 6px;
+    right: 6px;
+    top: 6px;
+  }
+  .gDiagram {
+    padding-top: 34px;
+  }
+  .gWide > svg,
+  .gWide > canvas {
+    max-height: none;
+  }
+  .gArticle {
+    padding: 15px;
+  }
+  .gTitle {
+    display: block;
+  }
+  .gTitle h2 {
+    font-size: 20px;
+  }
+  .gTitle button,
+  .gTitle > a {
+    margin-top: 10px;
+  }
+  .gSpecs {
+    grid-template-columns: 1fr;
+    gap: 9px;
+    margin: 14px 0;
+    padding-bottom: 12px;
+  }
+  .gSpecs > div {
+    display: grid;
+    grid-template-columns: 94px 1fr;
+  }
+  .gSpecs > div + div {
+    border: none;
+    padding: 0;
+  }
+  .gSpecs dt {
+    margin: 0;
+    align-self: center;
+  }
+  .gSpecs dd {
+    font-size: 14px;
+  }
+  .gCode pre {
+    padding: 46px 12px 12px;
+    font-size: 12px;
+  }
+  .gFooter button {
+    max-width: 100%;
+  }
+}
+@media (max-width: 370px) {
+  nav button {
+    font-size: 11px;
+  }
+  .gTabs svg,
+  .gActions svg {
+    display: none;
+  }
+  .guideHeading h1 {
+    font-size: 18px;
+  }
+  #buildGuide .gTabs a {
+    font-size: 13px;
+  }
+  .gActions button {
+    padding: 7px;
+    font-size: 12px;
+  }
+  .gSteps {
+    grid-template-columns: 1fr;
+  }
+}
+@media print {
+  @page {
+    margin: 14mm;
+  }
+  #gPrint > table th:nth-child(3),
+  #gPrint > table th:nth-child(4) {
+    white-space: nowrap;
+  }
+  #gPrint > table td:nth-child(3) {
+    white-space: nowrap;
+  }
+  #gPrint > table th:nth-child(1) {
+    width: 19%;
+  }
+  #gPrint > table th:nth-child(2) {
+    width: 23%;
+  }
+  #gPrint > table td {
+    overflow-wrap: anywhere;
+  }
+  #gPrint > table tr {
+    break-inside: avoid;
+  }
+  #gPrint .gInstructions li {
+    line-height: 1.65;
+  }
+  #gPrint td,
+  #gPrint th {
+    line-height: 1.45;
+  }
+  body.reading {
+    background: white;
+    font-size: 12px;
+  }
+  body.reading header,
+  #buildGuide .guideGrid,
+  #buildGuide .gTabs,
+  #buildGuide .gActions {
+    display: none;
+  }
+  #buildGuide {
+    padding: 0;
+  }
+  #gPrint {
+    display: block;
+  }
+  #gPrint h2 {
+    margin: 12px 0;
+  }
+  #gPrint section {
+    break-before: page;
+  }
+  #gPrint section:first-of-type {
+    break-before: auto;
+  }
+  #gPrint li,
+  #gPrint tr,
+  #gPrint .gDiagram {
+    break-inside: avoid;
+  }
+  #gPrint td,
+  #gPrint th {
+    font-size: 11px;
+    padding: 4px 5px;
+  }
+  #gPrint .gTable {
+    max-height: none;
+    overflow: visible;
+  }
+  #gPrint th {
+    position: static;
+  }
+  #gPrint pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}

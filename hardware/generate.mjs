@@ -111,9 +111,12 @@ const left = [
   'GND',
 ]
 const right = ['GND', '', '', 'IA', 'IB', 'KEY', 'nFAULT', ...Array(13).fill(''), 'GND', 'GND']
+// DevKitC-1 v1.1, 25.40 mm outline with each header 1.27 mm inboard.
+const xL = 14.27,
+  xR = 37.13
 let groups = [
-  ['J1', 13, 0, left],
-  ['J2', 38.4, 0, right],
+  ['J1', xL, 0, left],
+  ['J2', xR, 0, right],
   ['J3', 4, 3, left.slice(3, 7)],
   ['J4', 4, 7, left.slice(7, 12)],
   ['J5', 4, 14, left.slice(14, 20)],
@@ -164,13 +167,13 @@ const l = (n, a, b, c, d, layer = 'F.Cu') => {
     '" stroke-width="3"/>'
 }
 for (let [id, x, i, ns] of groups.slice(2))
-  ns.forEach((n, j) => l(n, x, Y(i + j), x < 13 ? 13 : 38.4, Y(i + j)))
-l('3V3', 13, Y(0), 13, Y(1), 'B.Cu')
-l('GND', 38.4, Y(0), 34, Y(0), 'B.Cu')
+  ns.forEach((n, j) => l(n, x, Y(i + j), x < xL ? xL : xR, Y(i + j)))
+l('3V3', xL, Y(0), xL, Y(1), 'B.Cu')
+l('GND', xR, Y(0), 34, Y(0), 'B.Cu')
 l('GND', 34, Y(0), 34, Y(20), 'B.Cu')
-l('GND', 34, Y(20), 38.4, Y(20), 'B.Cu')
-l('GND', 38.4, Y(20), 38.4, Y(21), 'B.Cu')
-l('GND', 13, Y(21), 38.4, Y(21), 'B.Cu')
+l('GND', 34, Y(20), xR, Y(20), 'B.Cu')
+l('GND', xR, Y(20), xR, Y(21), 'B.Cu')
+l('GND', xL, Y(21), xR, Y(21), 'B.Cu')
 let csv = ['Connector,Pin,Signal,x_mm,y_mm'],
   schem =
     'EESchema Schematic File Version 4\nLIBS:PB01-cache\nEELAYER 29 0\nEELAYER END\n$Descr A4 11693 8268\nSheet 1 1\nTitle "PB-01 Logic Carrier"\n$EndDescr\n',

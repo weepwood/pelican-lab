@@ -1,3 +1,7 @@
+import { showGuide } from './guide.js'
+import { inventoryCSV, catalog } from './catalog.js'
+import { createBike } from './model.js'
+import { Scene } from 'three'
 import { diagram, updateDrive, drivePanel } from './driveView.js'
 import { shafts, solidParts } from './transmission.js'
 import { layout, inspect, bom } from './engineering.js'
@@ -7,6 +11,7 @@ import { defaults, init, step, row, stats, header, clamp } from './sim.js'
 import { zipSync, strToU8 } from 'fflate'
 import {
   Box,
+  BookOpen,
   Play,
   Pause,
   RotateCcw,
@@ -99,7 +104,7 @@ const btn = (id, ico, text = '', cls = '', title = text) =>
   '</button>'
 const logo =
   '<svg viewBox="0 0 46 46"><rect x="1" y="1" width="44" height="44" rx="13" fill="#007f77"/><path d="M7 24q10 4 14-3Q17 9 27 9q6 0 6 6l-6 3q1 4 3 9c4 12-19 14-23-3" fill="white"/><circle cx="29" cy="13" r="1.7" fill="#14313d"/><path d="M27 16h15q-4 10-15 2" fill="#ffb426"/><path d="M13 27q8 5 13-1" fill="none" stroke="#007f77" stroke-width="2.3" stroke-linecap="round"/></svg>'
-const sections = ['仿真运行', '机械结构', '电控设计', '控制固件', '数据分析']
+const sections = ['仿真运行', '机械结构', '电控设计', '控制固件', '数据分析', '制作指南']
 const metrics = [
   ['车身倾角', '°', 1, '#008c82', Axis3D, 2],
   ['动量轮转速', 'rpm', 3, '#477ee6', Rotate3d, 0],
@@ -109,9 +114,9 @@ const metrics = [
 window.bootHtml =
   '<!doctype html>' +
   document.documentElement.outerHTML.replace(/<script>window\.phoneLinks=.*?<\/script>/, '')
-document.body.innerHTML = `<header><div class="logo">${logo}Pelican Lab</div><nav>${sections.map((n, i) => btn('n' + i, [Box, Layers, Cpu, CodeXml, ChartNoAxesCombined][i], n)).join('')}</nav><div class="right">${btn('help', CircleHelp, '', 'flat', '操作帮助')}${btn('export', Download, '导出工程', 'primary')}</div></header>
+document.body.innerHTML = `<header><div class="logo">${logo}Pelican Lab</div><nav>${sections.map((n, i) => btn('n' + i, [Box, Layers, Cpu, CodeXml, ChartNoAxesCombined, BookOpen][i], n)).join('')}</nav><div class="right">${btn('help', CircleHelp, '', 'flat', '操作帮助')}${btn('export', Download, '导出工程', 'primary')}</div></header>
 <main><div class="workspace"><section class="stage" id="stage"><div id="viewport"></div><div id="hitNote" hidden></div>
-<div class="title"><div class="line"><h1>鹈鹕自平衡自行车</h1><span class="badge" id="status">运行中</span></div><div class="muted" style="margin-top:4px">PB-01 · v1.3　/　<span id="caption">动力学仿真</span></div></div>
+<div class="title"><div class="line"><h1>鹈鹕自平衡自行车</h1><span class="badge" id="status">运行中</span></div><div class="muted" style="margin-top:4px">PB-01 · v1.4　/　<span id="caption">动力学仿真</span></div></div>
 <div id="session" class="session"></div><div class="tools">${btn('home', Focus, '', 'square', '恢复视角')}${btn('grid', Grid3x3, '', 'square on', '显示或隐藏网格')}${btn('cut', ScanLine, '', 'square', '透视外壳')}${btn('snap', Camera, '', 'square', '保存模型截图')}${btn('full', Maximize, '', 'square', '全屏')}</div>
 <div class="viewbar">${['视角', '侧视', '正视', '俯视'].map((n, i) => btn('view' + i, i ? null : Box, i ? n : '3D', i ? '' : 'on')).join('')}</div>
 <div class="tool">${btn('play', Pause, '', 'primary square', '暂停仿真')}${btn('reset', RotateCcw, '', 'square', '重置仿真')}<span class="mono" id="timer">00:00.00</span><i></i><select aria-label="仿真倍率" id="rate"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1.0×</option><option value="2">2.0×</option></select></div>
@@ -119,13 +124,13 @@ document.body.innerHTML = `<header><div class="logo">${logo}Pelican Lab</div><na
 <div id="alarm" class="alarm" hidden></div></section><section id="detail" class="stage details" hidden></section>
 <aside id="aside"></aside></div>
 <section class="panel"><div class="row"><h2>${ic(Activity, 20)}实时遥测<span class="live" id="hz">100 Hz</span></h2>${btn('openLog', ChartSpline, '查看分析', 'flat')}</div>
-<div class="cards">${metrics.map(([label, unit, k, color, icon], i) => `<div class="metric"><span><i style="color:${color}">${ic(icon, 16)}</i>${label}</span><div class="number"><b id="m${i}">0</b><small>${unit}</small></div><div class="graph"><canvas id="c${i}"></canvas></div></div>`).join('')}</div></section></main><dialog id="modal"></dialog>`
+<div class="cards">${metrics.map(([label, unit, k, color, icon], i) => `<div class="metric"><span><i style="color:${color}">${ic(icon, 16)}</i>${label}</span><div class="number"><b id="m${i}">0</b><small>${unit}</small></div><div class="graph"><canvas id="c${i}"></canvas></div></div>`).join('')}</div></section></main><main hidden id="buildGuide"></main><dialog id="modal"></dialog>`
 const P = { ...defaults },
   C = { speed: 0.24, steer: 0, on: true }
 let S = init(),
   running = true,
   rows = [],
-  scene = viewport($('viewport'), P),
+  scene,
   tab = 0,
   tuning = false,
   drivetrain = false,
@@ -617,24 +622,80 @@ function graph(canvas, data, k, color, big = false, overlay = []) {
   g.fillStyle = fade
   g.fill()
 }
+function ensureScene() {
+  if (!scene) {
+    scene = viewport($('viewport'), P)
+    scene.onPick(pickModel)
+  }
+}
+const inGuide = () => /^#guide(?:\/|$)/.test(location.hash)
+let cachedKey = '',
+  cache
+function offlineFiles(single = false) {
+  const bike = createBike(new Scene(), P)
+  try {
+    if (single) return bike.partFiles()
+    bike.pose(S, 0, false)
+    return bike.files()
+  } finally {
+    bike.dispose()
+  }
+}
+function preview(name) {
+  const key = JSON.stringify(P)
+  if (!cache || key !== cachedKey) {
+    cache = offlineFiles(true)
+    cachedKey = key
+  }
+  return cache[name]
+}
+function jump(kind, id) {
+  selectedPart = id || 'shell'
+  panel = id ? 'parts' : 'dimensions'
+  navigate(1)
+  setCut(['pack', 'motor', 'fly'].includes(id) || (id === 'pcb' && !!P.boardInside))
+  explode(kind === 'assembly' ? 1 : 0)
+  view(0)
+  geoCheck()
+  if (innerWidth <= 800) $('stage').scrollIntoView()
+}
 function navigate(i) {
+  if (i === 5 && !inGuide()) {
+    location.hash = 'guide'
+    return
+  }
+  if (i !== 5 && inGuide()) history.pushState(null, '', location.href.split('#')[0])
+  const guide = i === 5
+  document.querySelector('main').hidden = guide
+  $('buildGuide').hidden = !guide
+  document.body.classList.toggle('reading', guide)
+  document.title = guide ? '物料与制作指南 · Pelican Lab' : 'Pelican Lab · 鹈鹕自平衡自行车'
+  if (!guide) ensureScene()
+  if (tab === 5 || guide) window.scrollTo(0, 0)
   $('viewport').style.cursor = ''
   if (closeup && i !== 0) view(0)
   tab = i
-  if (i !== 1) scene.focus(null, false)
-  for (let j = 0; j < 5; j++) $('n' + j).classList.toggle('selected', j === i)
+  if (i !== 1) scene?.focus(null, false)
+  for (let j = 0; j < sections.length; j++) $('n' + j).classList.toggle('selected', j === i)
   $('stage').hidden = i > 1
   $('detail').hidden = i < 2
   $('aside').scrollTop = 0
   $('detail').scrollTop = 0
   $('caption').textContent = i ? '装配与尺寸' : '动力学仿真'
+  if (guide) {
+    showGuide({ P, ic, archive, download, subset, parts, preview, assembly, popup, jump })
+    if (innerWidth <= 800 && location.hash.split('/').length === 3)
+      $('gMain').scrollIntoView({ block: 'start' })
+    return
+  }
+  window.onbeforeprint = null
   if (i === 0) controls()
   else if (i === 1) mechanical()
   else if (i === 2) electric()
   else if (i === 3) firmware()
   else analysis()
 }
-for (let i = 0; i < 5; i++) on('n' + i, () => navigate(i))
+for (let i = 0; i < sections.length; i++) on('n' + i, () => navigate(i))
 on('help', () =>
   popup(
     '操作帮助',
@@ -670,6 +731,10 @@ window.onblur = () => {
 function frame(now) {
   let dt = Math.min(0.12, (now - last) * 0.001)
   last = now
+  if (tab === 5) {
+    requestAnimationFrame(frame)
+    return
+  }
   if (running) {
     remain += dt * Number($('rate').value)
     while (remain >= 0.002) {
@@ -738,7 +803,7 @@ let selectedPart = 'shell',
   showCG = true,
   panel = 'dimensions'
 let hitTimer
-scene.onPick((id, point, x, y) => {
+function pickModel(id, point, x, y) {
   if (!id || replay) return
   const direction = Number($('pressMode')?.value)
   if (direction && tab === 0) {
@@ -763,7 +828,7 @@ scene.onPick((id, point, x, y) => {
   selectedPart = id
   panel = 'parts'
   navigate(1)
-})
+}
 const mm = (n) => n.toFixed(1)
 function geoCheck() {
   const g = layout(P),
@@ -835,6 +900,7 @@ function mechanical() {
         g.cost +
         '</span></div></div>' +
         '<p class="note">点击模型可选中部件。透视后可点选电池和电机。重量与材料费为设计估计，未含运费、工时和外部工具。</p>' +
+        btn('viewCatalog', BookOpen, '查看对应物料与规格', 'wide') +
         btn('bom', FileDown, '下载 ' + g.list.length + ' 组物料 CSV', 'wide')
       : panel === 'inspect'
         ? '<div class="checks">' +
@@ -933,6 +999,10 @@ function mechanical() {
       selectedPart = $('pick').value
       mechanical()
     }
+    on('viewCatalog', () => {
+      const entry = catalog(P).find((o) => o.model === selectedPart)
+      location.hash = entry ? 'guide/materials/' + entry.id : 'guide/materials'
+    })
     on('bom', () => download(bom(P), 'PB01-BOM.csv', 'text/csv'))
   }
   if (panel === 'dimensions') {
@@ -950,7 +1020,8 @@ function mechanical() {
   }
 }
 function parts() {
-  let files = scene.files()
+  let files = scene ? scene.files() : offlineFiles()
+  files['物料明细.csv'] = inventoryCSV(catalog(P), (name) => files[name + '.stl'])
   for (const name of solidParts) files[name + '.step'] = stepSolid(name, files[name + '.stl'])
   files['传动.svg'] = diagram()
   files['传动轴.json'] = JSON.stringify({ origin: 'rear axle, mm', shafts }, null, 2)
@@ -1333,6 +1404,7 @@ function trajectory(data) {
     14,
   )
 }
-navigate(0)
+window.addEventListener('hashchange', () => navigate(inGuide() ? 5 : 0))
+navigate(inGuide() ? 5 : 0)
 reset()
 requestAnimationFrame(frame)

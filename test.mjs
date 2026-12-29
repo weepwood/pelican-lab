@@ -219,3 +219,94 @@ assert.equal(P.mass, Math.round(design.mass))
 assert.equal(P.h, +design.center[1].toFixed(1))
 assert.equal(P.lateral, +design.center[2].toFixed(2))
 assert.equal(P.frontShare, +(design.front / 100).toFixed(4))
+
+import { catalog, inventoryCSV, sources } from './src/catalog.js'
+import { chapters } from './src/chapters.js'
+import { netlist } from './src/guide.js'
+
+const inventory = catalog(P),
+  steps = Object.values(chapters(P)).flat()
+const ids = new Set(inventory.map((o) => o.id))
+assert.equal(ids.size, inventory.length)
+assert.equal(inventory.filter((o) => !o.parent).length, 63)
+assert.deepEqual(new Set(steps.flatMap((s) => s.parts)), ids)
+for (const s of steps) {
+  assert(s.actions.length && s.verify)
+  if (s.file) assert(fs.existsSync(s.file))
+}
+for (const o of inventory) {
+  assert(!o.parent || ids.has(o.parent), o.id)
+  assert(!o.ref || sources[o.ref], o.id)
+  assert(!o.model || design.items[o.model], o.id)
+  assert(o.size && o.qty && o.role && o.check && !JSON.stringify(o).match(/undefined|NaN/), o.id)
+}
+const partModel = createBike(new T.Scene(), P)
+const meshes = partModel.partFiles()
+assert.deepEqual(
+  inventory
+    .filter((o) => o.file)
+    .map((o) => o.file)
+    .sort(),
+  Object.keys(meshes).sort(),
+)
+assert.deepEqual(
+  inventory
+    .filter((o) => o.formats.includes('STEP'))
+    .map((o) => o.file)
+    .sort(),
+  [...solidParts].sort(),
+)
+for (const buffer of Object.values(meshes)) assert(buffer.byteLength > 84)
+partModel.dispose()
+const catalogText = inventoryCSV(inventory, (name) => meshes[name])
+assert(catalogText.includes('94 × 24 × 4 mm'))
+assert(catalogText.includes('12.8 × 12.8 × 4.1 mm'))
+assert.equal(catalogText.charCodeAt(0), 0xfeff)
+assert.equal(catalogText.split('\r\n').length, inventory.length + 1)
+assert(
+  catalog({ ...P, radius: 50 })
+    .find((o) => o.id === 'tire')
+    .size.includes('100'),
+)
+const pinData = fs.readFileSync('hardware/header.csv', 'utf8')
+const pads = pinData
+  .trim()
+  .split(/\r?\n/)
+  .slice(1)
+  .map((s) => s.split(','))
+for (let i = 0; i < 22; i++) {
+  const a = pads[i],
+    b = pads[i + 22]
+  assert.equal(a[0], 'J1')
+  assert.equal(b[0], 'J2')
+  assert.equal(a[4], b[4])
+  assert(Math.abs(+b[3] - a[3] - 22.86) < 1e-6)
+  assert(Math.abs(+a[4] - 4 - i * 2.54) < 1e-6)
+}
+const peripherals = netlist(pinData).filter((o) => o.id !== 'J1' && o.id !== 'J2')
+assert.equal(peripherals.length, 24)
+const firmwareSource = fs.readFileSync('firmware/src/main.cpp', 'utf8')
+const mappedNames = {
+  EN_FOC: 'EN',
+  STEER: 'SERVO',
+  CS_IMU: 'IMU',
+  CS_MAG: 'MAG',
+  nSLEEP: 'SLEEP_PIN',
+  nFAULT: 'FAULT_IN',
+}
+for (const pad of peripherals) {
+  assert.match(pad.board, /^J[13]-\d+$/)
+  if (['3V3', 'GND'].includes(pad.signal)) continue
+  assert(Number.isInteger(pad.gpio))
+  if (['SCK', 'MISO', 'MOSI', 'IA', 'IB'].includes(pad.signal)) continue
+  assert(
+    new RegExp('\\b' + (mappedNames[pad.signal] || pad.signal) + '=' + pad.gpio + '\\b').test(firmwareSource),
+    pad.signal,
+  )
+}
+const pinsFor = (names) => names.map((name) => peripherals.find((o) => o.signal === name).gpio).join(',')
+assert(firmwareSource.includes('SPI.begin(' + pinsFor(['SCK', 'MISO', 'MOSI']) + ')'))
+assert(firmwareSource.includes('InlineCurrentSense current(0.01f,20.f,' + pinsFor(['IA', 'IB']) + ')'))
+console.log(
+  'Verified guide references, individual downloads, inventory CSV, PCB dimensions and firmware pins',
+)

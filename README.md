@@ -2,9 +2,21 @@
 
 一只踩着踏板的鹈鹕，一辆靠动量轮保持平衡的自行车。你可以在浏览器里给车身一次侧推，比较控制器开启和关闭时的反应，再从曲线里找出差异。
 
-[在线体验](https://weepwood.github.io/pelican-lab/) · [下载离线仿真页面](https://github.com/weepwood/pelican-lab/releases/latest/download/Pelican-Lab.html) · [完整工程、STL 与 STEP](https://github.com/weepwood/pelican-lab/releases/latest/download/Pelican-Lab-PB01.zip) · [版本记录](https://github.com/weepwood/pelican-lab/releases)
+[在线体验](https://weepwood.github.io/pelican-lab/) · [物料与制作指南](https://weepwood.github.io/pelican-lab/#guide) · [下载离线仿真页面](https://github.com/weepwood/pelican-lab/releases/latest/download/Pelican-Lab.html) · [完整工程、STL 与 STEP](https://github.com/weepwood/pelican-lab/releases/latest/download/Pelican-Lab-PB01.zip) · [版本记录](https://github.com/weepwood/pelican-lab/releases)
 
 ![Pelican Lab 的三维模型、骑行控制和实时遥测](docs/preview.png)
+
+## v1.4 物料与制作指南
+
+![PB-01 物料目录和开发板排针尺寸](docs/guide.png)
+
+[物料展示](https://weepwood.github.io/pelican-lab/#guide) · [拼装说明](https://weepwood.github.io/pelican-lab/#guide/assembly) · [程序开发](https://weepwood.github.io/pelican-lab/#guide/firmware) · [电路设计](https://weepwood.github.io/pelican-lab/#guide/circuit) · [GPIO 接线表](https://weepwood.github.io/pelican-lab/#guide/circuit/2) · [PDF 手册](https://github.com/weepwood/pelican-lab/releases/download/v1.4.0/PB01-Guide.pdf) · [默认物料清单 CSV](https://github.com/weepwood/pelican-lab/releases/download/v1.4.0/PB01-catalog.csv)
+
+- 按型号、名称、尺寸或用途查找 73 个条目。10 项随开发板、模组或总成提供，待备清单会排除这些条目和已备齐的物料。其余 63 项含待选型、成套配件和工装，采购前请按实物拆分数量。备料和验收记录保存在当前浏览器。
+- 从「机械结构 → 部件」打开对应物料，也可由指南定位整车组件。24 个独立零件提供实际 STL 投影、外包络和单件下载，其中 15 个同时提供 STEP。尺寸随当前模型参数更新。整车工程的 `mechanical/物料明细.csv` 提供逐项规格，原有 `BOM.csv` 用于分组估重和估价。
+- 三章共 15 步，可查看图纸、复制命令、查看源码、打印当前章节及分别下载工程。建议从断电试配开始，先核对电路，再用默认禁能固件调试。直接打开指南不需要 WebGL，整车定位仍需支持 WebGL 的浏览器。
+- PB-01 是配合现成开发板的逻辑接口板。依据[乐鑫 v1.1 尺寸图](https://dl.espressif.com/dl/schematics/esp_idf/DXF_ESP32-S3-DevKitC-1_V1.1_20220429.pdf)，两排针中心距已由 25.40 更正为 22.86 mm。使用过旧文件时，请重新下载接口板工程并参阅[接口板说明](hardware/README.md)，复测实板。板载元件以[开发板原理图](https://dl.espressif.com/dl/schematics/SCH_ESP32-S3-DevKitC-1_V1.1_20221130.pdf)为参考，不同批次和替代板需另行核对。
+- **当前为设计原型。** 尚未完成 KiCad ERC、DRC、制板、实物装配及带动力验证。外接电源与保护、支架锁固、转子防护等仍需独立设计与验证。请保持动力断开和 `BENCH_VALIDATED=0`。
 
 ## v1.3 动力与传动
 

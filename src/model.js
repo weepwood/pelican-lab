@@ -305,11 +305,11 @@ export function createBike(parent, P) {
   for (const dx of [-14, 14]) box(pack, 'gold', dx, 0, 0, 4, 16.2, 28.2)
   const pcb = mark(tag(group(body, ...assembly.pcb), '控制板', [-28, 48, 48]), 'pcb')
   box(pcb, 'pcb', -6.2, 0, 0, 1.6, 51.4, 62, 0.25)
-  box(pcb, 'navy', -0.6, 0, 0, 5, 30, 58)
-  box(pcb, 'silver', 4.4, 0, 12, 5, 18, 23)
-  box(pcb, 'silver', 4, 0, -26, 5, 10, 9)
+  box(pcb, 'navy', -0.6, 0, 0, 5, 25.4, 56.24)
+  box(pcb, 'silver', 4.4, 0, 21, 5, 18, 25.5)
+  for (const y of [-6.4, 6.4]) box(pcb, 'silver', 4, y, -30, 5, 9, 9)
   for (const s of [-1, 1])
-    for (let i = 0; i < 22; i++) rod(pcb, 'gold', -1, s * 12.7, -26.67 + i * 2.54, 0.65, 10, 'x', 0.65, 8)
+    for (let i = 0; i < 22; i++) rod(pcb, 'gold', -1, s * 11.43, 27 - i * 2.54, 0.65, 10, 'x', 0.65, 8)
   if (!P.boardInside) for (const s of [-1, 1]) box(frame, 'black', A - 69, R + 70, s * 14, 4, 16, 4)
   if (!P.boardInside) {
     for (let i = 0; i < 4; i++)
@@ -783,5 +783,15 @@ export function createBike(parent, P) {
       m.material?.dispose()
     })
   }
-  return { root, pose, files, dispose, focus, owners, setCut, isolate }
+  return {
+    root,
+    pose,
+    files,
+    dispose,
+    focus,
+    owners,
+    setCut,
+    isolate,
+    partFiles: () => Object.fromEntries(Object.entries(parts).map(([name, g]) => [name, stl(new T.Mesh(g))])),
+  }
 }
