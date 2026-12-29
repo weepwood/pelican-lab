@@ -2,7 +2,7 @@ import { init, rad, step, header } from './sim.js'
 import { preset } from './profile.js'
 // Record inputs at the numerical step where they become effective, independent of render timing.
 export function tape() {
-  return { format: 'PB01/1', dt: 0.002, events: [], ticks: 0 }
+  return { format: 'PB01/1', version: '1.2', initial: 'upright-0.78deg', dt: 0.002, events: [], ticks: 0 }
 }
 export function capture(t, s, p, c, rate) {
   const prev = t.events.at(-1)
@@ -18,6 +18,7 @@ export function finish(t, s) {
 export function validate(t) {
   if (
     t?.format !== 'PB01/1' ||
+    (t.initial !== undefined && t.initial !== 'upright-0.78deg') ||
     t.dt !== 0.002 ||
     !Number.isInteger(t.ticks) ||
     t.ticks < 1 ||
@@ -50,6 +51,12 @@ export function validate(t) {
       p[k] = e.p[k]
     }
     for (const [k, [lo, hi]] of Object.entries({
+      shellLength: [80, 120],
+      shellDia: [54, 90],
+      wall: [1.2, 3.2],
+      packMass: [30, 130],
+      packShift: [0, 8],
+      boardInside: [0, 1],
       mass: [150, 1600],
       h: [35, 260],
       J: [1, 12],
@@ -73,6 +80,7 @@ export function validate(t) {
       rpmMax: [100, 5000],
     }))
       if (!safe(p[k], lo, hi)) throw Error('无效参数 ' + k)
+    if (![0, 1].includes(p.boardInside)) throw Error('板卡位置无效')
     if (p.kind === 'bench' && (p.limit > 25 || p.rpmMax > 800)) throw Error('超过台架限制')
     e.p = p
     e.c = { speed: e.c.speed, steer: e.c.steer, on: e.c.on }
@@ -108,6 +116,7 @@ export function runCase(p, scenario) {
     time: s.t,
     trip: s.fall,
     peak,
+    marginRPM: p.rpmMax - peak,
     roll,
     rms: Math.sqrt(square / s.ticks),
     recovery: last,
@@ -148,7 +157,7 @@ export function encode(data, p, meta) {
     limit: p.limit,
     rpmMax: p.rpmMax,
     signal: 'estimated',
-    version: '1.1',
+    version: '1.2',
   }
   return [
     '#PB01,' + [m.source, m.kind, m.limit, m.rpmMax, m.signal, 's', m.version].join(','),
@@ -168,7 +177,8 @@ export function decode(text, legacy) {
       !['firmware', 'sim', 'legacy'].includes(source) ||
       !['demo', 'bench'].includes(kind) ||
       !(+limit > 0 && +limit <= 500 && +rpm > 0 && +rpm <= 100000) ||
-      !['command', 'estimated', 'unknown'].includes(signal) ||
+      !['command', 'estimated', 'measured', 'unknown'].includes(signal) ||
+      !['s', 'ms-to-s'].includes(time) ||
       !/^\d+(\.\d+)*$/.test(version)
     )
       throw Error('无效元数据')
@@ -205,4 +215,41 @@ export function decode(text, legacy) {
     return a
   })
   return { data, meta }
+}
+
+// Align the first available samples, interpolate on the simulator clock and
+// measure only the overlapping interval. No extrapolation or inferred commands.
+export function compareLogs(sim, log, offset = 0) {
+  if (sim.length < 2 || log.length < 2) throw Error('需要至少两行数据')
+  const actual = [],
+    reference = []
+  let j = 1
+  for (const r of sim) {
+    const t = r[0] - sim[0][0],
+      target = t + log[0][0] + offset
+    if (target < log[0][0]) continue
+    while (j < log.length && log[j][0] < target) j++
+    if (j >= log.length) break
+    const a = log[j - 1],
+      b = log[j],
+      f = (target - a[0]) / (b[0] - a[0])
+    actual.push(a.map((v, k) => (!k ? t : v == null || b[k] == null ? null : v + (b[k] - v) * f)))
+    reference.push([t, ...r.slice(1)])
+  }
+  if (actual.length < 2) throw Error('重叠数据不足，请调整对齐偏移或延长仿真')
+  const recovery = (rows) => {
+    if (rows.some((r) => r[7] == null)) return null
+    const last = rows.findLastIndex((r) => Math.abs(r[1] - r[7]) > 0.2)
+    return last === rows.length - 1 ? null : rows[last + 1][0]
+  }
+  const peak = (rows) => rows.reduce((v, r) => Math.max(v, Math.abs(r[3])), 0)
+  return {
+    actual,
+    reference,
+    angleRMSE: Math.sqrt(actual.reduce((v, r, i) => v + (r[1] - reference[i][1]) ** 2, 0) / actual.length),
+    simulatedPeak: peak(reference),
+    loggedPeak: peak(actual),
+    simSettled: recovery(reference),
+    logSettled: recovery(actual),
+  }
 }

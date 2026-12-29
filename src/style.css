@@ -1024,3 +1024,61 @@ th {
     top: 67px;
   }
 }
+
+.mechNav {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px;
+  margin: 12px 0;
+  background: #eff4f5;
+  border-radius: 11px;
+}
+.mechNav button {
+  border: 0;
+  background: none;
+  color: var(--dim);
+  padding: 6px;
+}
+.mechNav [aria-pressed='true'] {
+  background: white;
+  color: var(--teal);
+  box-shadow: 0 1px 4px #183e441a;
+}
+.weight,
+.spec {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #ecf7f5;
+  color: #215a55;
+  line-height: 1.8;
+  font-size: 13px;
+  margin-top: 10px;
+}
+.weight b {
+  font-size: 16px;
+}
+.spec p {
+  margin: 6px 0 10px;
+}
+.checks .row {
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.checks b {
+  white-space: nowrap;
+  color: var(--teal);
+  font-variant-numeric: tabular-nums;
+}
+.checks .danger,
+.checks .danger b {
+  color: #b84418;
+}
+#pick {
+  width: 100%;
+  padding: 9px;
+}
+#stl + h3 {
+  margin-top: 16px;
+}

@@ -71,9 +71,35 @@ void main(){float c=cos(angle),s=sin(angle);vec2 p=(mat2(c,-s,s,c)*at+shift)/42.
     scene.add(o)
     sh.push(o)
   }
+  let picked = null,
+    cg = false,
+    listener,
+    start
+  const canvas = r.domElement,
+    ray = new T.Raycaster()
+  canvas.addEventListener('pointerdown', (e) => {
+    start = e.isPrimary ? [e.clientX, e.clientY] : null
+  })
+  canvas.addEventListener('pointerup', (e) => {
+    if (!start || Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 5 || e.button !== 0) return
+    start = null
+    const rect = canvas.getBoundingClientRect()
+    ray.setFromCamera(
+      {
+        x: (2 * (e.clientX - rect.left)) / rect.width - 1,
+        y: 1 - (2 * (e.clientY - rect.top)) / rect.height,
+      },
+      cam,
+    )
+    const hit = ray
+      .intersectObject(bike.root, true)
+      .find(({ object: o }) => bike.owners.has(o) && o.material.opacity > 0.5)
+    if (hit) listener?.(bike.owners.get(hit.object))
+  })
   function rebuild() {
     bike?.dispose()
     bike = createBike(scene, P)
+    bike.focus(picked, cg)
   }
   let ex = 0,
     goal = 0,
@@ -117,6 +143,14 @@ void main(){float c=cos(angle),s=sin(angle);vec2 p=(mat2(c,-s,s,c)*at+shift)/42.
   }
   return {
     rebuild,
+    onPick(fn) {
+      listener = fn
+    },
+    focus(id, show) {
+      picked = id
+      cg = show
+      bike.focus(id, show)
+    },
     reset,
     draw,
     explode(n) {
@@ -125,6 +159,7 @@ void main(){float c=cos(angle),s=sin(angle);vec2 p=(mat2(c,-s,s,c)*at+shift)/42.
     },
     cut(n) {
       cut = n
+      bike.setCut(n)
     },
     grid(n) {
       grid.visible = n

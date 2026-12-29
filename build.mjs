@@ -32,6 +32,8 @@ const manifest = [
   'firmware/src/remote.h',
   'src/app.js',
   'src/model.js',
+  'src/engineering.js',
+  'src/step.js',
   'src/scene.js',
   'src/sim.js',
   'src/profile.js',
@@ -45,6 +47,7 @@ const manifest = [
   'build.mjs',
   'server.mjs',
   'test.mjs',
+  'verify_cad.py',
   'LICENSE',
   'LICENSES.txt',
 ]

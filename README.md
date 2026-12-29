@@ -2,9 +2,19 @@
 
 一只踩着踏板的鹈鹕，一辆靠动量轮保持平衡的自行车。你可以在浏览器里给车身一次侧推，比较控制器开启和关闭时的反应，再从曲线里找出差异。
 
-[在线体验](https://weepwood.github.io/pelican-lab/) · [下载离线仿真页面](https://github.com/weepwood/pelican-lab/releases/latest/download/Pelican-Lab.html) · [完整工程与 STL](https://github.com/weepwood/pelican-lab/releases/latest/download/Pelican-Lab-PB01.zip) · [版本记录](https://github.com/weepwood/pelican-lab/releases)
+[在线体验](https://weepwood.github.io/pelican-lab/) · [下载离线仿真页面](https://github.com/weepwood/pelican-lab/releases/latest/download/Pelican-Lab.html) · [完整工程、STL 与 STEP](https://github.com/weepwood/pelican-lab/releases/latest/download/Pelican-Lab-PB01.zip) · [版本记录](https://github.com/weepwood/pelican-lab/releases)
 
 ![Pelican Lab 的三维模型、骑行控制和实时遥测](docs/preview.png)
+
+## v1.2 装配与打样
+
+![点选平衡电机，查看分体外壳内的部件](docs/mechanical.png)
+
+1. 打开「机械结构」，切换到「部件」。可直接点选模型或从列表选中 17 组部件，查看尺寸、材料、质量和采购关键词。透视外壳后可看到电池、电机和动量轮。BOM 价格仅供预算，未核实库存或报价。
+2. 在「尺寸」中调节鸟身长度、外径、名义壁厚、电池重量与位置。粉色标记是静态估算重心。默认估重约 604 g，前轮承重约 29%。壳体按 PLA 1.24 g/cm³ 估算，其余主要使用分组质量和等效位置。应用按钮将整车质量和重心高度写入仿真并重启，其他设置不自动覆盖。
+3. 勾选「板卡移入鸟身」，查看「干涉」中的板角、USB 和排线余量。默认板框 51.4 × 62 mm，含器件包络厚 14 mm，采用后箱外置。负值表示包络重叠。转向检查取中位和左右极限，曲柄每 5° 采样。间隙为各检查方向的名义值，未覆盖完整线束、全运动轨迹、配合公差、材料变形或护罩强度。轴承与轮芯端面仅留 0.1 mm，需实测调整。
+4. 导出机械包，检查 `装配检查.json` 和尺寸。两个半壳、曲柄、大腿杆、小腿杆和传动定位板各有匹配的 STL 与 STEP。STEP 使用平面三角面组成的封闭边界实体，随参数实时生成，无特征树。壳体沿车长分为两半，两端留 Ø8 走线孔。接缝紧固、安装座和防护仍需试配验证。整车及带 reference 的网格仅供外观对照。
+5. 在「数据分析」导入 CSV，点击「与仿真对比」。按导入时的仿真窗口对齐首点，可手动调整时间偏移。报告重叠段的倾角误差、飞轮峰值与进入 ±0.2° 稳态的时间。请用同工况的独立测量数据校准，示例和自动测试未使用实测数据。
 
 ## v1.1 实验与复现
 
@@ -50,16 +60,16 @@ npm run build
 npm start
 ```
 
-`npm test` 校验六种仿真场景以及 STL 三角面记录的长度和有限值。`npm run build` 将网页和可导出的源码打包成单个 `index.html`。修改源码后请重建。`npm start` 默认仅监听本机的 [127.0.0.1:43186](http://127.0.0.1:43186/)。
+`npm test` 校验动力学、正负侧推、回放、日志对齐、部件映射、装配间隙、STL 记录和 STEP 边界闭合。可在安装了 CadQuery 和 trimesh 的 Python 环境运行 `python verify_cad.py Pelican-Lab-PB01.zip`，检查六对文件的实体有效性和体积。`npm run build` 将网页和可导出的源码打包成单个 `index.html`。修改源码后请重建。`npm start` 默认仅监听本机的 [127.0.0.1:43186](http://127.0.0.1:43186/)。
 
 - [动力学模型](src/sim.js) 计算倾角、飞轮转速、车速与行驶轨迹。
-- [机械模型](src/model.js) 生成车体、双腿和传动部件，并提供 STL 导出。
+- [机械模型](src/model.js) 生成车体、双腿和传动部件。[装配检查](src/engineering.js) 和 [STEP 导出](src/step.js) 随当前尺寸更新。
 - [渲染](src/scene.js) 与[界面](src/app.js) 处理视角、遥测、操作及工程导出。
 - [接口板生成器](hardware/generate.mjs) 可通过 `node hardware/generate.mjs` 重新生成设计文件。
 
 ## 建模与限制
 
-固定步长 2 ms，按 100 Hz 采样，超过 2000 条覆盖最早样本。渲染卡顿时限制补算时长，显示仿真时间。单轨运动使用 v tan(δ)/L 计算偏航角速度。地面与跟随车身的相机发生相对移动。横滚模型为 Iθ″ = m h (g sin θ − a横 cos θ) − τ + 扰动 − cθ′。飞轮用相对角速度，J(ω′ + θ″) = τ。力矩采用角度、角速度和轮速反馈，简单滞后与饱和；惯量以 m h² 加常量估计。没有轮胎滑移、结构碰撞解算、完整电机电压与热模型。调整外观尺寸不会自动重算质量与重心。负载和重心必须实测。实物方案仍需台架验证，不能依据仿真成绩解除保护。
+固定步长 2 ms，按 100 Hz 采样，超过 2000 条覆盖最早样本。渲染卡顿时限制补算时长，显示仿真时间。单轨运动使用 v tan(δ)/L 计算偏航角速度。地面与跟随车身的相机发生相对移动。横滚模型为 Iθ″ = m h (g sin θ − a横 cos θ) − τ + 扰动 − cθ′。飞轮用相对角速度，J(ω′ + θ″) = τ。力矩采用角度、角速度和轮速反馈，简单滞后与饱和；惯量以 m h² 加常量估计。没有轮胎滑移、结构碰撞解算、完整电机电压与热模型。装配估算与动力学参数分开，需手动应用。负载和重心必须实测。实物方案仍需台架验证，不能依据仿真成绩解除保护。
 
 ## 来源与许可
 

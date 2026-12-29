@@ -36,7 +36,7 @@ void record(uint32_t now){
  head=(head+1)%2000;countLog=min(countLog+1,2000);
 }
 void dump(){
- Serial.printf("#PB01,firmware,bench,%d,%d,command,ms-to-s,1.1\n",pb::limit,pb::rpmMax);
+ Serial.printf("#PB01,firmware,bench,%d,%d,command,ms-to-s,1.2\n",pb::limit,pb::rpmMax);
  Serial.println("time_s,theta_deg,gyro_dps,wheel_rpm,torque_mNm,speed_mps,steer_deg,ref_deg");
  for(int i=0;i<countLog;i++){auto &s=history[(head+2000-countLog+i)%2000];
  Serial.printf("%.3f,%.4f,%.4f,%.2f,%.3f,%.4f,%.2f,%.3f\n",.001*s.ms,s.theta,s.gyro,s.rpm,s.torque,s.speed,s.steer,s.reference);}

@@ -1,3 +1,5 @@
+import { layout, inspect, bom } from './engineering.js'
+import { stepSolid } from './step.js'
 import { viewport } from './scene.js'
 import { defaults, init, step, row, stats, header, clamp } from './sim.js'
 import { zipSync, strToU8 } from 'fflate'
@@ -44,7 +46,18 @@ import {
   Wind,
 } from 'lucide'
 import { preset } from './profile.js'
-import { tape, capture, finish, validate, applyEvent, encode, decode, batch, search } from './experiment.js'
+import {
+  tape,
+  capture,
+  finish,
+  validate,
+  applyEvent,
+  encode,
+  decode,
+  batch,
+  search,
+  compareLogs,
+} from './experiment.js'
 let recording = tape(),
   replay = null,
   cursor = 0,
@@ -96,7 +109,7 @@ window.bootHtml =
   document.documentElement.outerHTML.replace(/<script>window\.phoneLinks=.*?<\/script>/, '')
 document.body.innerHTML = `<header><div class="logo">${logo}Pelican Lab</div><nav>${sections.map((n, i) => btn('n' + i, [Box, Layers, Cpu, CodeXml, ChartNoAxesCombined][i], n)).join('')}</nav><div class="right">${btn('help', CircleHelp, '', 'flat', '操作帮助')}${btn('export', Download, '导出工程', 'primary')}</div></header>
 <main><div class="workspace"><section class="stage" id="stage"><div id="viewport"></div>
-<div class="title"><div class="line"><h1>鹈鹕自平衡自行车</h1><span class="badge" id="status">运行中</span></div><div class="muted" style="margin-top:4px">PB-01 · v1.1　/　<span id="caption">动力学仿真</span></div></div>
+<div class="title"><div class="line"><h1>鹈鹕自平衡自行车</h1><span class="badge" id="status">运行中</span></div><div class="muted" style="margin-top:4px">PB-01 · v1.2　/　<span id="caption">动力学仿真</span></div></div>
 <div id="session" class="session"></div><div class="tools">${btn('home', Focus, '', 'square', '恢复视角')}${btn('grid', Grid3x3, '', 'square on', '显示或隐藏网格')}${btn('cut', ScanLine, '', 'square', '透视外壳')}${btn('snap', Camera, '', 'square', '保存模型截图')}${btn('full', Maximize, '', 'square', '全屏')}</div>
 <div class="viewbar">${['视角', '侧视', '正视', '俯视'].map((n, i) => btn('view' + i, i ? null : Box, i ? n : '3D', i ? '' : 'on')).join('')}</div>
 <div class="tool">${btn('play', Pause, '', 'primary square', '暂停仿真')}${btn('reset', RotateCcw, '', 'square', '重置仿真')}<span class="mono" id="timer">00:00.00</span><i></i><select aria-label="仿真倍率" id="rate"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1.0×</option><option value="2">2.0×</option></select></div>
@@ -409,7 +422,8 @@ function controls() {
   })
   $('profile').onchange = () => {
     const kind = $('profile').value
-    Object.assign(P, preset(kind))
+    const design = Object.fromEntries([...dimensions, 'mass', 'h'].map((k) => [k, P[k]]))
+    Object.assign(P, preset(kind), design)
     C.on = true
     setCommand(Math.min(P.maxSpeed, 0.24), 0)
     scene.rebuild()
@@ -486,7 +500,7 @@ function remote() {
   }
   joy.onlostpointercapture = end
 }
-function graph(canvas, data, k, color, big = false) {
+function graph(canvas, data, k, color, big = false, overlay = []) {
   let w = canvas.clientWidth,
     h = canvas.clientHeight
   if (!w || !h || !data.length) return
@@ -496,7 +510,7 @@ function graph(canvas, data, k, color, big = false) {
   g.scale(2, 2)
   let low = Infinity,
     hi = -Infinity
-  for (let r of data) {
+  for (let r of overlay.length ? data.concat(overlay) : data) {
     low = Math.min(low, r[k])
     hi = Math.max(hi, r[k])
   }
@@ -515,9 +529,17 @@ function graph(canvas, data, k, color, big = false) {
       g.moveTo(off, y)
       g.lineTo(w, y)
       g.stroke()
-      let t = data[Math.round((i / 4) * (data.length - 1))][0]
+      let t = data[0][0] + (i * (data.at(-1)[0] - data[0][0])) / 4
       g.fillText(t.toFixed(2) + 's', off + ((w - off - 60) * i) / 4, h - 3)
     }
+  }
+  const xAt = (r) => off + ((w - off) * (r[0] - data[0][0])) / (data.at(-1)[0] - data[0][0] || 1)
+  if (overlay.length) {
+    g.beginPath()
+    g.strokeStyle = '#b74779'
+    g.lineWidth = 2
+    for (const r of overlay) g.lineTo(xAt(r), bot - ((r[k] - low) / span) * (bot - top))
+    g.stroke()
   }
   let fade = g.createLinearGradient(0, top, 0, bot)
   fade.addColorStop(0, color + '32')
@@ -527,7 +549,7 @@ function graph(canvas, data, k, color, big = false) {
   g.lineWidth = big ? 1.7 : 1.5
   g.lineJoin = 'round'
   for (let i = 0; i < data.length; i++) {
-    let x = off + ((w - off) * i) / Math.max(1, data.length - 1),
+    let x = xAt(data[i]),
       y = bot - ((data[i][k] - low) / span) * (bot - top)
     g.lineTo(x, y)
   }
@@ -540,6 +562,7 @@ function graph(canvas, data, k, color, big = false) {
 }
 function navigate(i) {
   tab = i
+  if (i !== 1) scene.focus(null, false)
   for (let j = 0; j < 5; j++) $('n' + j).classList.toggle('selected', j === i)
   $('stage').hidden = i > 1
   $('detail').hidden = i < 2
@@ -638,47 +661,215 @@ function frame(now) {
   requestAnimationFrame(frame)
 }
 
+const dimensions = [
+  'base',
+  'radius',
+  'a',
+  'b',
+  'r',
+  'shellLength',
+  'shellDia',
+  'wall',
+  'packShift',
+  'packMass',
+  'boardInside',
+]
+let selectedPart = 'shell',
+  showCG = true,
+  panel = 'dimensions'
+scene.onPick((id) => {
+  if (!id || replay) return
+  selectedPart = id
+  panel = 'parts'
+  navigate(1)
+})
+const mm = (n) => n.toFixed(1)
 function geoCheck() {
-  let margin = P.a + P.b - Math.hypot(22, 86) - P.r,
-    clear = P.radius - P.r - 12
+  const g = layout(P),
+    checks = inspect(P),
+    risk = checks.filter((r) => r.gap <= 0)
+  const worst = checks.reduce((a, b) => (a.gap < b.gap ? a : b))
+  $('geo').className = risk.length ? 'warning' : 'note'
   $('geo').innerHTML =
-    '腿部伸展余量 <b>' +
-    margin.toFixed(1) +
-    ' mm</b><br>静止时脚掌离地估算 <b>' +
-    clear +
-    ' mm</b><br>轮轴距离 <b>' +
-    P.base +
-    ' mm</b>'
+    (risk.length ? '<b>' + risk.length + ' 项接触或干涉</b>' : '<b>所查项目均有余量</b>') +
+    '<br>' +
+    worst.label +
+    '　' +
+    mm(worst.gap) +
+    ' mm'
+  $('inspect').setAttribute('aria-expanded', panel === 'inspect')
+  $('weight').innerHTML =
+    '<div class="row"><b>' +
+    mm(g.mass) +
+    ' g</b><span>前轮 ' +
+    mm(g.front) +
+    '% · 后轮 ' +
+    mm(100 - g.front) +
+    '%</span></div>重心 X / Y / Z　' +
+    g.center.map(mm).join(' / ') +
+    ' mm'
+  $('applyMass').textContent =
+    +mm(g.center[1]) === P.h && Math.round(g.mass) === P.mass ? '已用于仿真' : '将质量与重心高度用于仿真'
+  scene.focus(panel === 'parts' ? selectedPart : null, showCG && !explosion)
 }
 function mechanical() {
+  const g = layout(P),
+    part = g.items[selectedPart]
+  const body =
+    panel === 'parts'
+      ? '<select id="pick" class="wide profile" aria-label="选择部件">' +
+        g.list
+          .map(
+            (o) =>
+              '<option value="' +
+              o.id +
+              '" ' +
+              (o.id === selectedPart ? 'selected' : '') +
+              '>' +
+              o.label +
+              '</option>',
+          )
+          .join('') +
+        '</select>' +
+        '<div class="spec"><h3>' +
+        part.label +
+        ' × ' +
+        part.qty +
+        '</h3><p>' +
+        part.dimensions +
+        ' mm<br>' +
+        part.material +
+        ' · 共 ' +
+        mm(part.mass) +
+        ' g<br>' +
+        part.source +
+        '</p><div class="row">本组约 ¥' +
+        part.cost +
+        '<span>整车约 ¥' +
+        g.cost +
+        '</span></div></div>' +
+        '<p class="note">点击模型可选中部件。透视后可点选电池和电机。重量与材料费为设计估计，未含运费、工时和外部工具。</p>' +
+        btn('bom', FileDown, '下载 ' + g.list.length + ' 组物料 CSV', 'wide')
+      : panel === 'inspect'
+        ? '<div class="checks">' +
+          inspect(P)
+            .map(
+              (q) =>
+                '<div class="row ' +
+                (q.gap <= 0 ? 'danger' : '') +
+                '"><span>' +
+                q.label +
+                (q.at ? '<br><small>' + q.at + '</small>' : '') +
+                '</span><b>' +
+                mm(q.gap) +
+                ' mm</b></div>',
+            )
+            .join('') +
+          '</div>' +
+          '<p class="note">零或负值表示接触或干涉。以装配状态为准，检查壳体截面、器件包络、直立地隙及 72 个曲柄相位下的左右脚与前轮，转向取两端与中位。未覆盖全部零件、线束和动态变形。</p>'
+        : '<h3>鸟身与设备</h3>' +
+          toggle('inside', '板卡移入鸟身', !!P.boardInside) +
+          range('shellLength', '鸟身长度', 80, 120, 1, 'mm') +
+          range('shellDia', '壳体外径', 54, 90, 1, 'mm') +
+          range('wall', '标称壁厚', 1.2, 3.2, 0.1, 'mm') +
+          range('packMass', '电池质量', 30, 130, 1, 'g') +
+          range('packShift', '电池前移量', 0, 8, 0.5, 'mm') +
+          '<h3>车架与连杆</h3>' +
+          range('base', '前后轴距', 170, 215, 1, 'mm') +
+          range('radius', '车轮半径', 44, 55, 1, 'mm') +
+          range('r', '曲柄半径', 12, 20, 1, 'mm') +
+          range('a', '大腿孔距', 57, 70, 1, 'mm') +
+          range('b', '小腿孔距', 54, 68, 1, 'mm') +
+          btn('orig', RotateCcw, '恢复机械尺寸', 'wide')
   $('aside').innerHTML =
     title(Layers, '机械结构') +
+    '<div class="mechNav">' +
+    [
+      ['dimensions', '尺寸'],
+      ['parts', '部件'],
+      ['inspect', '干涉'],
+    ]
+      .map(
+        ([key, name]) =>
+          '<button id="' +
+          (key === 'inspect' ? key : key + 'Panel') +
+          '" aria-pressed="' +
+          (panel === key) +
+          '">' +
+          name +
+          '</button>',
+      )
+      .join('') +
+    '</div>' +
     toggle('explode', '爆炸视图', !!explosion) +
     toggle('see', '透视外壳', cut) +
-    range('base', '前后轴距', 170, 215, 1, 'mm') +
-    range('radius', '车轮半径', 44, 55, 1, 'mm') +
-    range('r', '曲柄半径', 12, 20, 1, 'mm') +
-    range('a', '大腿孔距', 57, 70, 1, 'mm') +
-    range('b', '小腿孔距', 54, 68, 1, 'mm') +
-    '<p class="note" id="geo"></p>' +
-    btn('stl', FileDown, '导出 STL 与装配图', 'wide primary') +
-    btn('orig', RotateCcw, '恢复机械尺寸', 'wide') +
-    '<p class="note">检查二维运动范围，未校验三维碰撞。分件供试印，整车为外形参考。</p>'
+    toggle('cg', '装配重心', showCG) +
+    '<div class="weight" id="weight"></div><div id="geo"></div>' +
+    (panel === 'dimensions' ? btn('stl', FileDown, '导出 STL、STEP 与装配图', 'wide primary') : '') +
+    body +
+    btn('applyMass', Settings2, '应用估算', 'wide') +
+    '<p class="note">粉色标记为静态估算重心。原点在两轮接地点中间，Y 向上。应用时会重开仿真。爆炸视图隐藏标记。</p>' +
+    (panel !== 'dimensions' ? btn('stl', FileDown, '导出 STL、STEP 与装配图', 'wide primary') : '')
   geoCheck()
   links()
-  on('explode', () => explode(1 - explosion))
-  on('see', () => setCut(!cut))
-  on('stl', () => archive(parts(), 'PB01-mechanical'))
-  on('orig', () => {
-    for (let k of ['base', 'radius', 'a', 'b', 'r']) P[k] = defaults[k]
-    scene.rebuild()
-    mechanical()
+  for (const [id, key] of [
+    ['dimensionsPanel', 'dimensions'],
+    ['partsPanel', 'parts'],
+    ['inspect', 'inspect'],
+  ])
+    on(id, () => {
+      panel = key
+      mechanical()
+      $('aside').scrollTop = 0
+    })
+  on('explode', () => {
+    explode(1 - explosion)
+    geoCheck()
   })
+  on('see', () => setCut(!cut))
+  on('cg', () => {
+    showCG = !showCG
+    $('cg').setAttribute('aria-checked', showCG)
+    geoCheck()
+  })
+  on('stl', () => archive(parts(), 'PB01-mechanical'))
+  on('applyMass', () => {
+    const g = layout(P)
+    P.mass = Math.round(g.mass)
+    P.h = +mm(g.center[1])
+    reset()
+    geoCheck()
+  })
+  if (panel === 'parts') {
+    $('pick').onchange = () => {
+      selectedPart = $('pick').value
+      mechanical()
+    }
+    on('bom', () => download(bom(P), 'PB01-BOM.csv', 'text/csv'))
+  }
+  if (panel === 'dimensions') {
+    on('inside', () => {
+      P.boardInside = 1 - P.boardInside
+      $('inside').setAttribute('aria-checked', !!P.boardInside)
+      scene.rebuild()
+      geoCheck()
+    })
+    on('orig', () => {
+      for (let k of dimensions) P[k] = defaults[k]
+      scene.rebuild()
+      mechanical()
+    })
+  }
 }
 function parts() {
   let files = scene.files()
+  for (const name of ['shell_front', 'shell_rear', 'drive_jig', 'crank_1', 'thigh_1', 'shin_1'])
+    files[name + '.step'] = stepSolid(name, files[name + '.stl'])
+  files['BOM.csv'] = bom(P)
+  files['装配检查.json'] = JSON.stringify({ unit: 'mm', checks: inspect(P), estimate: layout(P) }, null, 2)
   files['装配说明.txt'] =
-    '以毫米为单位。先装前后轮，后轴中心至曲柄轴 70，三只模数 1 齿轮依次为 20、50、20 齿，中心距各 35。曲柄相差 180°，大腿上端固定至髋轴，小腿经膝轴接踏轴。左右件为镜像安装。装配 STL 为参考网格，不宜直接整车打印。板件孔需试印补偿，需另配轴套和传动锁固。'
+    '以毫米为单位。先装前后轮，后轴中心至曲柄轴 70，三只模数 1 齿轮依次为 20、50、20 齿，中心距各 35。曲柄相差 180°，大腿上端固定至髋轴，小腿经膝轴接踏轴。左右件为镜像安装。装配 STL 为参考网格，不宜直接整车打印。板件孔需试印补偿，需另配轴套和传动锁固。STEP 为三角面边界实体，与同名 STL 一致，曲柄和腿杆各打印两件。两半壳轴向走线，接缝和紧固结构需自行试配。查看装配检查.json，负值为干涉，检查未覆盖所有零件。' +
+    (inspect(P).some((r) => r.gap <= 0) ? '当前尺寸存在接触或干涉，请先调整。' : '')
   files['装配.svg'] = assembly()
   files['尺寸.json'] = JSON.stringify(P, null, 2)
   return files
@@ -763,6 +954,45 @@ function firmware(f = 'firmware/src/main.cpp') {
       .replace('post(true)', 'statusText.textContent="已停止"')
   })
 }
+let comparisonRows = [],
+  offset = 0
+function compare() {
+  const draw = () => {
+    const result = $('comparison')
+    offset = Number($('shift').value)
+    try {
+      const v = compareLogs(comparisonRows, imported, offset)
+      const sec = (t) => (t == null ? '未收敛或缺列' : t.toFixed(3) + ' s')
+      result.innerHTML =
+        '<p>共 ' +
+        v.actual.length +
+        ' 点 · 倾角误差 RMS ' +
+        v.angleRMSE.toFixed(3) +
+        '°</p><table><tr><th>重叠窗口</th><th>飞轮峰值</th><th>进入稳态</th></tr><tr><td>仿真</td><td>' +
+        mm(v.simulatedPeak) +
+        ' rpm</td><td>' +
+        sec(v.simSettled) +
+        '</td></tr><tr><td>导入</td><td>' +
+        mm(v.loggedPeak) +
+        ' rpm</td><td>' +
+        sec(v.logSettled) +
+        '</td></tr></table>'
+      graph($('overlay'), v.actual, +$('compareField').value, '#007f77', true, v.reference)
+    } catch (e) {
+      result.textContent = e.message
+      $('overlay').width = 1
+    }
+  }
+  popup(
+    '仿真与导入记录对比',
+    '<p class="note">以导入时保存的仿真窗口为基准。两条曲线从各自首点计时，正偏移跳过导入记录开头的对应秒数。请先确认两组输入与工况一致。</p><div class="row"><select id="compareField" class="profile" aria-label="对比指标"><option value="1">车身倾角 °</option><option value="3">飞轮转速 rpm</option></select><label>偏移 s　<input style="width:80px" type="number" id="shift" value="' +
+      offset +
+      '" step=".01"></label></div><p><b style="color:#007f77">━ 导入记录</b>　<b style="color:#b74779">━ 仿真记录</b></p><div class="graph" style="height:180px"><canvas id="overlay"></canvas></div><div id="comparison"></div><p class="note">按仿真时间点线性插值。进入稳态指从仿真窗口起点到倾角持续落在参考值 ±0.2° 内的时间。</p>',
+  )
+  $('shift').oninput = draw
+  $('compareField').onchange = draw
+  draw()
+}
 let analysisLast = 0
 function analysis() {
   $('detail').innerHTML =
@@ -776,6 +1006,7 @@ function analysis() {
     btn('csv', Download, '导出当前 CSV', 'primary wide') +
     btn('import', Upload, '导入 CSV', 'wide') +
     '<input type="file" id="file" accept=".csv,text/csv" hidden>' +
+    (imported ? btn('compare', ChartSpline, '与仿真对比', 'wide') : '') +
     btn('live', Activity, '返回实时记录', 'wide') +
     btn('pauseLog', running ? Pause : Play, running ? '暂停仿真' : '继续仿真', 'wide') +
     '<p id="logError" class="warning" hidden></p><h3 class="divide">调参试验</h3><p class="note">比较相同侧推下候选增益的倾角均方根、恢复时间与限幅。结果只用于当前仿真。</p>' +
@@ -793,6 +1024,7 @@ function analysis() {
     }),
   )
   on('csv', () => download(csv(imported || rows), 'PB01-log.csv', 'text/csv'))
+  if (imported) on('compare', compare)
   on('live', () => {
     imported = null
     analysis()
@@ -807,6 +1039,8 @@ function analysis() {
       if (!f) return
       if (f.size > 8000000) throw Error()
       const result = decode(await f.text(), $('legacy').value)
+      comparisonRows = rows.slice()
+      offset = 0
       imported = result.data
       logMeta = result.meta
       chosen = 0
@@ -854,7 +1088,7 @@ function suite() {
       P.limit +
       ' mN·m / ' +
       P.rpmMax +
-      ' rpm。</p><table><tr><th>工况</th><th>峰值 °</th><th>峰值 rpm</th><th>结果</th></tr>' +
+      ' rpm。</p><table><tr><th>工况</th><th>峰值 °</th><th>峰值 / 余量 rpm</th><th>结果</th></tr>' +
       results
         .map(
           (r) =>
@@ -864,6 +1098,8 @@ function suite() {
             r.roll.toFixed(2) +
             '</td><td>' +
             r.peak.toFixed(0) +
+            ' / ' +
+            r.marginRPM.toFixed(0) +
             '</td><td>' +
             (r.trip ? r.time.toFixed(3) + ' s ' + r.trip : '完成') +
             '</td></tr>',

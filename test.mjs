@@ -85,3 +85,55 @@ const log = decode(
 assert.equal(stats(log.data, log.meta).clip, 100)
 assert.equal(decode(encode(log.data, p, log.meta)).data[0][9], null)
 console.log('Profiles, seven scenarios, 175 trials, replay, CSV checks passed')
+
+import { layout, inspect, bom } from './src/engineering.js'
+import { stepSolid } from './src/step.js'
+import { compareLogs } from './src/experiment.js'
+import { bench, units } from './src/profile.js'
+assert.deepEqual(Object.keys(units), Object.keys(bench))
+assert.equal(stats(log.data, P).clip, 0)
+assert.match(stats(log.data, log.meta).tips.join(''), /接近上限/)
+const aligned = compareLogs(log.data, log.data)
+assert.equal(aligned.angleRMSE, 0)
+assert.equal(aligned.logSettled, null)
+assert.equal(aligned.simulatedPeak, 750)
+assert.throws(() => compareLogs(log.data, log.data, 3))
+const pair = [
+  [0, 1, 0, 3],
+  [0.5, 2, 0, 4],
+  [1, 3, 0, 5],
+]
+assert.equal(compareLogs(pair, [pair[0], pair[2]]).angleRMSE, 0)
+for (const mode of ['demo', 'bench']) {
+  const results = batch(preset(mode))
+  for (const r of results.slice(1, 3)) {
+    assert.equal(!!r.trip, mode === 'bench')
+    assert.equal(r.marginRPM, preset(mode).rpmMax - r.peak)
+  }
+}
+assert(inspect(P).every((r) => r.gap > 0))
+assert(inspect({ ...P, boardInside: 1 }).some((r) => r.label.includes('板卡远角') && r.gap < 0))
+assert(inspect({ ...P, shellDia: 54 }).some((r) => r.label.includes('飞轮') && r.gap < 0))
+assert(inspect({ ...P, packShift: 8 }).some((r) => r.gap === 0))
+assert(layout({ ...P, wall: 3 }).mass > layout(P).mass)
+assert(layout({ ...P, packMass: 120 }).front < layout(P).front)
+assert.equal(bom(P).split('\n').length, 18)
+assert.throws(() => validate({ ...t, events: [{ ...t.events[0], p: { ...p, wall: 9 } }] }))
+for (const config of [
+  P,
+  { ...P, shellDia: 54, shellLength: 80, wall: 3.2, r: 12, a: 57, b: 54 },
+  { ...P, shellDia: 90, shellLength: 120, wall: 1.2, r: 20, a: 70, b: 68 },
+]) {
+  const bike = createBike(new T.Scene(), config)
+  assert.deepEqual(new Set(bike.owners.values()), new Set(Object.keys(layout(P).items)))
+  const files = bike.files()
+  for (const key of ['shell_front', 'shell_rear', 'drive_jig', 'crank_1', 'thigh_1', 'shin_1']) {
+    const solid = stepSolid(key, files[key + '.stl'])
+    assert(solid.includes('MANIFOLD_SOLID_BREP'))
+    assert(!/NaN|Infinity|undefined/.test(solid))
+  }
+  bike.dispose()
+}
+console.log(
+  'Validated paired logs, assembly clearances, mass distribution, raycast ids and closed STEP edges',
+)

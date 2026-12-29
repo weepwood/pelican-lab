@@ -1,4 +1,24 @@
 // Shared source of truth. The build writes the firmware header, never the hardware enable flag.
+export const units = {
+  limit: 'mN m',
+  rpmMax: 'rpm',
+  tiltRad: 'rad',
+  soft: 'ratio',
+  maxSpeed: 'm/s',
+  maxSteer: 'deg',
+  accel: 'm/s^2',
+  steerRate: 'deg/s',
+  Kt: 'N m/A',
+  bus: 'V',
+  voltageLimit: 'V',
+  base: 'mm',
+  radius: 'mm',
+  kp: 'N m/rad',
+  kd: 'N m s/rad',
+  kw: 'mN m s/rad',
+  periodUs: 'us',
+  timeoutMs: 'ms',
+}
 export const bench = Object.freeze({
   limit: 25,
   rpmMax: 800,
@@ -32,7 +52,8 @@ export function firmwareHeader() {
           '=' +
           v +
           (Number.isInteger(v) ? '' : 'f') +
-          ';',
+          '; // ' +
+          units[k],
       )
       .join('\n') +
     '\n}\n'
@@ -54,6 +75,12 @@ export function preset(kind) {
   return {
     ...(kind === 'bench' ? bench : demo),
     kind,
+    shellLength: 94,
+    shellDia: 66,
+    wall: 2,
+    packMass: 65,
+    packShift: 4,
+    boardInside: 0,
     mass: 601,
     h: 125.6,
     J: 6.1,
