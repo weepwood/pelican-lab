@@ -2,7 +2,7 @@ import { init, rad, step, header } from './sim.js'
 import { preset } from './profile.js'
 // Record inputs at the numerical step where they become effective, independent of render timing.
 export function tape() {
-  return { format: 'PB01/1', version: '1.2', initial: 'upright-0.78deg', dt: 0.002, events: [], ticks: 0 }
+  return { format: 'PB01/1', version: '1.3', initial: 'trim+0.78deg', dt: 0.002, events: [], ticks: 0 }
 }
 export function capture(t, s, p, c, rate) {
   const prev = t.events.at(-1)
@@ -18,7 +18,7 @@ export function finish(t, s) {
 export function validate(t) {
   if (
     t?.format !== 'PB01/1' ||
-    (t.initial !== undefined && t.initial !== 'upright-0.78deg') ||
+    (t.initial !== undefined && !['trim+0.78deg', 'upright-0.78deg'].includes(t.initial)) ||
     t.dt !== 0.002 ||
     !Number.isInteger(t.ticks) ||
     t.ticks < 1 ||
@@ -47,10 +47,16 @@ export function validate(t) {
     const p = preset(e.p.kind)
     for (const k of Object.keys(p)) {
       if (k === 'kind' || e.p[k] === undefined) continue
-      if (!safe(e.p[k], 0, 1e6)) throw Error('参数超出范围')
+      if (!safe(e.p[k], k === 'lateral' ? -15 : 0, 1e6)) throw Error('参数超出范围')
       p[k] = e.p[k]
     }
     for (const [k, [lo, hi]] of Object.entries({
+      lateral: [-15, 15],
+      driveOn: [0, 1],
+      driveV: [0, 6],
+      rolling: [0, 0.1],
+      grip: [0, 1.2],
+      frontShare: [0.01, 0.99],
       shellLength: [80, 120],
       shellDia: [54, 90],
       wall: [1.2, 3.2],
@@ -80,6 +86,7 @@ export function validate(t) {
       rpmMax: [100, 5000],
     }))
       if (!safe(p[k], lo, hi)) throw Error('无效参数 ' + k)
+    if (![0, 1].includes(p.driveOn)) throw Error('驱动状态无效')
     if (![0, 1].includes(p.boardInside)) throw Error('板卡位置无效')
     if (p.kind === 'bench' && (p.limit > 25 || p.rpmMax > 800)) throw Error('超过台架限制')
     e.p = p
@@ -93,7 +100,7 @@ export function applyEvent(s, p, c, e) {
   s.push = e.push
 }
 export function runCase(p, scenario) {
-  const s = init(),
+  const s = init(p),
     c = { speed: scenario.v, steer: scenario.steer, on: true }
   let square = 0,
     last = 0,
@@ -115,6 +122,8 @@ export function runCase(p, scenario) {
     ...scenario,
     time: s.t,
     trip: s.fall,
+    endSpeed: s.v,
+    tracking: Math.abs(s.v - scenario.v) <= 0.025 && Math.abs(s.steer / rad - scenario.steer) <= 1.5,
     peak,
     marginRPM: p.rpmMax - peak,
     roll,
@@ -144,7 +153,7 @@ export function search(p) {
   for (let kp of [2, 2.8, 3.2, 4, 5])
     for (let kd of [0.16, 0.22, 0.26, 0.32, 0.4]) {
       const results = batch({ ...p, kp, kd })
-      const fails = results.filter((r) => r.trip || r.recovery >= 2.8).length
+      const fails = results.filter((r) => r.trip || !r.tracking || r.recovery >= 2.8).length
       const score = results.reduce((a, r) => a + r.rms + 0.1 * r.recovery + 0.02 * r.clip, 0) / results.length
       trials.push({ kp, kd, fails, score, results, peak: Math.max(...results.map((r) => r.peak)) })
     }
@@ -157,7 +166,7 @@ export function encode(data, p, meta) {
     limit: p.limit,
     rpmMax: p.rpmMax,
     signal: 'estimated',
-    version: '1.2',
+    version: '1.3',
   }
   return [
     '#PB01,' + [m.source, m.kind, m.limit, m.rpmMax, m.signal, 's', m.version].join(','),

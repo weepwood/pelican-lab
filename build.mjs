@@ -36,6 +36,8 @@ const manifest = [
   'src/step.js',
   'src/scene.js',
   'src/sim.js',
+  'src/transmission.js',
+  'src/driveView.js',
   'src/profile.js',
   'src/experiment.js',
   'firmware/src/profile.h',

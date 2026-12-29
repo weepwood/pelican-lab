@@ -1,3 +1,4 @@
+import { gearZ } from './transmission.js'
 import * as T from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
@@ -94,12 +95,13 @@ void main(){float c=cos(angle),s=sin(angle);vec2 p=(mat2(c,-s,s,c)*at+shift)/42.
     const hit = ray
       .intersectObject(bike.root, true)
       .find(({ object: o }) => bike.owners.has(o) && o.material.opacity > 0.5)
-    if (hit) listener?.(bike.owners.get(hit.object))
+    if (hit) listener?.(bike.owners.get(hit.object), hit.point, e.clientX - rect.left, e.clientY - rect.top)
   })
   function rebuild() {
     bike?.dispose()
     bike = createBike(scene, P)
     bike.focus(picked, cg)
+    bike.isolate(view === 'drive')
   }
   let ex = 0,
     goal = 0,
@@ -108,6 +110,13 @@ void main(){float c=cos(angle),s=sin(angle);vec2 p=(mat2(c,-s,s,c)*at+shift)/42.
     view = 'persp'
   function reset(v = 'persp') {
     view = v
+    bike?.isolate(view === 'drive')
+    if (view === 'drive') {
+      ctl.target.set(28 - P.base / 2, P.radius + 9, gearZ)
+      cam.position.copy(ctl.target).add(new T.Vector3(0, 0, Math.max(294, 340 / cam.aspect)))
+      ctl.update()
+      return
+    }
     ctl.target.set(0, 119 + goal * 38, 0)
     let dir = {
       persp: [0.53, 0.21, 1],
@@ -136,7 +145,11 @@ void main(){float c=cos(angle),s=sin(angle);vec2 p=(mat2(c,-s,s,c)*at+shift)/42.
     ex += (goal - ex) * 0.13
     bike.pose(s, ex, cut)
     for (let i = 1; i <= 2; i++) sh[i].position.x = (i == 1 ? -1 : 1) * (P.base / 2 + ex * 50)
-    grid.material.uniforms.shift.value.set((s.x * 1000) % 42, (-s.z * 1000) % 42)
+    // Position is measured at the rear contact, camera follows the wheelbase midpoint.
+    grid.material.uniforms.shift.value.set(
+      (s.x * 1000 + P.base * 0.5 * Math.cos(s.yaw)) % 42,
+      (-s.z * 1000 - P.base * 0.5 * Math.sin(s.yaw)) % 42,
+    )
     grid.material.uniforms.angle.value = s.yaw
     ctl.update()
     r.render(scene, cam)

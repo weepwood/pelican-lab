@@ -127,7 +127,7 @@ for (const config of [
   const bike = createBike(new T.Scene(), config)
   assert.deepEqual(new Set(bike.owners.values()), new Set(Object.keys(layout(P).items)))
   const files = bike.files()
-  for (const key of ['shell_front', 'shell_rear', 'drive_jig', 'crank_1', 'thigh_1', 'shin_1']) {
+  for (const key of solidParts) {
     const solid = stepSolid(key, files[key + '.stl'])
     assert(solid.includes('MANIFOLD_SOLID_BREP'))
     assert(!/NaN|Infinity|undefined/.test(solid))
@@ -137,3 +137,85 @@ for (const config of [
 console.log(
   'Validated paired logs, assembly clearances, mass distribution, raycast ids and closed STEP edges',
 )
+
+import { gearProfile } from './src/model.js'
+import { angles, linkage, shafts, solidParts, footGap } from './src/transmission.js'
+// Every pair of external gears: check pitch centres, tooth phase and actual
+// polygon crossings over one full mesh cycle (not just bounding circles).
+const contours = shafts.map((o) => gearProfile(o.n).getPoints())
+function edgeList(i, spin, other) {
+  const g = shafts[i],
+    t = angles(spin)[i],
+    c = Math.cos(t),
+    s = Math.sin(t)
+  const pts = contours[i].map(({ x, y }) => [g.x + c * x - s * y, g.y + s * x + c * y])
+  const edges = []
+  for (let j = 1; j < pts.length; j++) {
+    const [x, y] = pts[j]
+    if (Math.hypot(x - other.x, y - other.y) < other.n / 2 + 4) edges.push([pts[j - 1], pts[j]])
+  }
+  return edges
+}
+const cross = ([x, y], [u, v], [a, b]) => (u - x) * (b - y) - (v - y) * (a - x)
+for (let i = 1; i < shafts.length; i++) {
+  const a = shafts[i - 1],
+    b = shafts[i]
+  assert.equal(Math.hypot(a.x - b.x, a.y - b.y), (a.n + b.n) / 2)
+  for (let k = 0; k < 120; k++) {
+    const spin = (k * Math.PI * 2) / 40 / 120
+    const aa = edgeList(i - 1, spin, b),
+      bb = edgeList(i, spin, a)
+    for (const [u, v] of aa)
+      for (const [w, z] of bb) {
+        if (cross(u, v, w) * cross(u, v, z) < 0 && cross(w, z, u) * cross(w, z, v) < 0)
+          assert.fail('Gear tooth collision ' + i + ' at step ' + k)
+      }
+  }
+}
+for (let i = 0; i < 360; i++) {
+  const ph = (i * Math.PI) / 180
+  const [pinion, rear, idler, crank] = angles(ph)
+  assert(Math.abs(pinion - angles(0)[0] + rear * 2) < 1e-10)
+  assert(Math.abs(idler * 30 + rear * 40 - Math.PI) < 1e-10)
+  assert(Math.abs(rear - crank) < 1e-10)
+  for (const phase of [crank, crank + Math.PI]) {
+    const { x, y, u, v } = linkage(P, phase)
+    assert(Math.abs(Math.hypot(u, v) - P.a) < 1e-7)
+    assert(Math.abs(Math.hypot(u - x, v - y) - P.b) < 1e-7)
+  }
+}
+function roll(config, cmd, n = 1500, s = init(config)) {
+  for (let i = 0; i < n; i++) {
+    step(s, config, { speed: 0.24, steer: 0, on: true, ...cmd })
+    assert(!s.fall, s.fall)
+    assert(Math.abs(s.force) <= s.load * config.grip + 1e-8)
+  }
+  return s
+}
+assert(footGap(P, Math.PI / 2, P.tiltRad) > 0)
+assert(footGap({ ...P, r: 20, radius: 44 }, Math.PI / 2, P.tiltRad) < 0)
+const rolling = roll(P, {})
+assert(Math.abs(rolling.v - 0.24) < 0.001)
+assert(Math.abs(rolling.spin * 0.05 - rolling.x) < 1e-9)
+const coast = roll({ ...P, driveOn: 0 }, {}, 150, structuredClone(rolling))
+assert(coast.v > 0 && coast.v < rolling.v && coast.driveA === 0 && coast.driveWatts === 0)
+const halt = roll({ ...P, driveOn: 0 }, {}, 1500, coast)
+assert(Math.abs(halt.v) < 1e-9)
+assert.equal(roll({ ...P, driveOn: 0 }, {}).v, 0)
+assert.equal(roll({ ...P, driveV: 0 }, {}).v, 0)
+const ice = roll({ ...P, grip: 0 }, {})
+assert(ice.v === 0 && ice.axle > 3 && ice.frontSpin === 0 && ice.force === 0)
+const reverse = roll(P, { speed: -0.24 }, 2200, structuredClone(rolling))
+assert(reverse.v < -0.23 && reverse.axle < 0)
+const arc = roll(P, { steer: 16 })
+assert(arc.yaw > 0 && arc.frontSpin > arc.spin && arc.z > 0)
+assert(roll({ ...P, driveV: 1 }, { speed: 0.5 }).v < 0.16)
+console.log('Passed 360 gear mesh samples, full crank travel, power cut, slip, voltage limit and reversal')
+
+const stoppedSearch = search({ ...P, driveOn: 0 })
+assert(stoppedSearch.every((t) => t.fails > 0))
+const design = layout(P)
+assert.equal(P.mass, Math.round(design.mass))
+assert.equal(P.h, +design.center[1].toFixed(1))
+assert.equal(P.lateral, +design.center[2].toFixed(2))
+assert.equal(P.frontShare, +(design.front / 100).toFixed(4))

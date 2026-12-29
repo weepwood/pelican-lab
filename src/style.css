@@ -1082,3 +1082,61 @@ th {
 #stl + h3 {
   margin-top: 16px;
 }
+
+.powertrain > svg {
+  width: 100%;
+  display: block;
+  margin: 8px 0 12px;
+}
+.powertrain > .row {
+  font-size: 13px;
+}
+#driveState {
+  color: var(--teal);
+  font-weight: 600;
+}
+#driveState.warn {
+  color: #b6441b;
+}
+.driveReadings {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px 22px;
+  margin-bottom: 12px;
+}
+.driveReadings div {
+  display: grid;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 5px;
+}
+.driveReadings small {
+  color: var(--dim);
+  font-size: 12px;
+}
+.driveReadings b {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.powertrain .range {
+  margin-top: 12px;
+}
+.powertrain .toggle {
+  margin: 0 0 10px;
+}
+
+.touchPush {
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--dim);
+}
+#hitNote {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  color: white;
+  background: #174a49;
+  padding: 5px 9px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}

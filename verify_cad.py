@@ -1,4 +1,4 @@
-"""Check the browser's six paired exports. Requires cadquery and trimesh."""
+"""Check the browser's paired exports. Requires cadquery and trimesh."""
 import io
 import math
 from pathlib import Path
@@ -13,7 +13,10 @@ import trimesh
 def check(archive):
     with ZipFile(archive) as files, TemporaryDirectory() as temp:
         prefix = "mechanical/" if "mechanical/drive_jig.step" in files.namelist() else ""
-        for name in ("drive_jig", "shell_front", "shell_rear", "crank_1", "thigh_1", "shin_1"):
+        names = ("drive_jig", "shell_front", "shell_rear", "crank_1", "crank_-1",
+                 "thigh_1", "shin_1", "gear_0", "gear_1", "gear_2", "gear_3",
+                 "motor_mount", "stay_left", "stay_drive", "steering_link")
+        for name in names:
             path = Path(temp, name + ".step")
             path.write_bytes(files.read(prefix + path.name))
             work = cq.importers.importStep(str(path))

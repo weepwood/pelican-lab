@@ -1,4 +1,5 @@
 import { layout, profile } from './engineering.js'
+import { shafts, gearZ, angles, linkage } from './transmission.js'
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { STLExporter } from 'three/examples/jsm/exporters/STLExporter.js'
@@ -89,16 +90,29 @@ function plate(s, t, b = 0.35) {
   g.translate(0, 0, -t / 2 + b)
   return g
 }
-function link(len, r, t, h = 1.65) {
+// D-flat on driven ends, round journals at bearings. Left crank is indexed 180 degrees.
+function flatShape(radius, flat, turn = 0) {
+  const shape = new T.Shape(),
+    a = Math.acos(flat / radius)
+  shape.absarc(0, 0, radius, turn + a, turn + tau - a, false)
+  shape.closePath()
+  return shape
+}
+function link(len, r, t, h = 1.65, key = 0) {
   let s = new T.Shape()
   s.absarc(0, 0, r, pi / 2, pi * 1.5, false)
   s.absarc(len, 0, r, -pi / 2, pi / 2, false)
   s.closePath()
+  if (key) {
+    s.holes.push(flatShape(2.05, 1.6, key === -1 ? pi : 0))
+    hole(s, len, 0, 1.65)
+    return plate(s, t, 0)
+  }
   hole(s, 0, 0, h + 0.35)
   hole(s, len, 0, h + 0.35)
   return plate(s, t)
 }
-function gear(n, bore) {
+export function gearProfile(n) {
   const s = new T.Shape(),
     R = n / 2,
     rb = R * Math.cos(pi / 9),
@@ -125,14 +139,23 @@ function gear(n, bore) {
     pt(rf, angle(rf))
   }
   s.closePath()
-  hole(s, 0, 0, bore)
-  if (n > 30) for (let i = 0; i < 6; i++) hole(s, 14 * Math.cos((i * pi) / 3), 14 * Math.sin((i * pi) / 3), 5)
+  return s
+}
+function gear(n, bore) {
+  const s = gearProfile(n),
+    R = n / 2
+  if (n === 30) hole(s, 0, 0, bore)
+  else s.holes.push(flatShape(bore, n === 20 ? 1.2 : 1.6))
+  if (n >= 30)
+    for (let i = 0; i < 6; i++)
+      hole(s, R * 0.59 * Math.cos((i * pi) / 3), R * 0.59 * Math.sin((i * pi) / 3), R * 0.19)
   return plate(s, 4, 0)
 }
-function wheel(k = 1) {
+function wheel(k = 1, driven = false) {
   let s = new T.Shape()
   s.absarc(0, 0, 42, 0, tau)
-  hole(s, 0, 0, 2.1 / k)
+  if (driven) s.holes.push(flatShape(2.05 / k, 1.6 / k))
+  else hole(s, 0, 0, 2.1 / k)
   for (let i = 0; i < 12; i++) {
     let a = (i * pi) / 6,
       p = new T.Path()
@@ -205,18 +228,32 @@ export function createBike(parent, P) {
   }
   const frame = tag(group(body), '车架', [0, 0, 0])
   const fork = tag(group(body, F, 0), '前叉', [36, 0, 0])
+  const bearing = (parent, x, y, z) => {
+    const race = new T.Shape()
+    race.absarc(0, 0, 4.5, 0, tau, false)
+    hole(race, 0, 0, 2)
+    return mark(mesh(parent, plate(race, 4, 0), 'silver', x, y, z), 'bearing')
+  }
   let wheels = []
   for (let k = 0; k < 2; k++) {
     const w = tag(group(k ? fork : body, k ? 0 : A, R), k ? '前轮' : '后轮', [k ? 19 : -48, -8, 0])
     wheels.push(w)
     mark(w, 'wheel')
     for (const side of [-1, 1]) {
-      const race = new T.Shape()
-      race.absarc(0, 0, 4.5, 0, tau, false)
-      hole(race, 0, 0, 2)
-      mark(mesh(w, plate(race, 4, 0), 'silver', 0, 0, side * 5.1), 'bearing')
+      if (k) {
+        bearing(w, 0, 0, side * 5.1)
+        const socket = new T.Shape()
+        socket.absarc(0, 0, 6.4, 0, tau, false)
+        hole(socket, 0, 0, 4.55)
+        mesh(w, part('front_bearing_cup', plate(socket, 4.1, 0)), 'navy', 0, 0, side * 5.05)
+      } else {
+        bearing(frame, A, R, side * 12)
+        bearing(frame, X, R, side * 12)
+        rod(w, 'navy', 0, 0, side * 5, 5, 4)
+        bolt(w, 3, 0, side * 7, side, 1)
+      }
     }
-    let rim = mesh(w, part('wheel_' + k, wheel(R / 50)), 'rubber')
+    let rim = mesh(w, part('wheel_' + k, wheel(R / 50, k === 0)), 'rubber')
     rim.scale.x = rim.scale.y = R / 50
     parts['wheel_' + k] = rim.geometry.clone().scale(R / 50, R / 50, 1)
     let tire = ring(w, 'rubber', 0, 0, 0, R - 4.8, 4.8)
@@ -224,27 +261,45 @@ export function createBike(parent, P) {
     for (let s of [-1, 1]) {
       ring(w, 'silver', 0, 0, s * 3.2, R * 0.81, 0.85)
       ring(w, 'black', 0, 0, s * 4.8, R - 7, 0.75)
-      rod(w, 'silver', 0, 0, s * 4, 1.95, 7)
+      if (k) rod(fork, 'silver', 0, R, s * 7, 1.95, 14)
     }
     let valve = box(w, 'gold', 0, R - 11, 0, 2.5, 4, 3, 0.5)
   }
   const rear = tag(group(frame, A - 33, R), '后箱', [-25, 40, 0])
   for (let s of [-1, 1]) {
     let z = s * 12
-    bar(frame, 'red', [A, R, z], [H + 1, R + 59, z / 2], 3.7)
-    bar(frame, 'red', [A, R, z], [X, R, z], 4.2)
-    bar(frame, 'red', [A, R, z], [A - 12, R + 56, z], 2.7)
-    bar(frame, 'red', [A, R, z], [A + 21, R + 56, z], 2.6)
-    bolt(frame, A, R, s * 12, s, 4.4)
+    bar(frame, 'red', [A + 6, R + 5, z], [H + 1, R + 59, z / 2], 3.7)
+    // Fixed plates support both live axles, with a stationary idler pin on the gear side.
+    const stay = new T.Shape()
+    stay.absarc(0, 0, 7, pi / 2, pi * 1.5, false)
+    stay.absarc(70, 0, 7, -pi / 2, pi / 2, false)
+    stay.closePath()
+    for (const pos of [0, 70]) hole(stay, pos, 0, 4.55)
+    if (s === 1) hole(stay, 35, 0, 2.05)
+    mesh(frame, part(s === 1 ? 'stay_drive' : 'stay_left', plate(stay, 4, 0)), 'red', A, R, z)
+    bar(frame, 'red', [A - 3, R + 5, z], [A - 12, R + 56, z], 2.7)
+    bar(frame, 'red', [A + 4, R + 5, z], [A - 6, R + 56, z], 2.6)
+    ring(frame, 'dred', A, R, z + s * 2, 5.5, 0.8)
     bar(fork, 'red', [0, R, z], [0, R + 60, z], 4.2, 5)
     bolt(fork, 0, R, s * 14, s, 4.2)
   }
   bar(frame, 'red', [H, R + 74, 0], [X, R, 0], 5)
   bar(frame, 'red', [H + 4, R + 59, 0], [F, R + 68, 0], 5)
-  bar(frame, 'red', [X, R, 0], [F, R + 58, 0], 6)
-  bar(frame, 'silver', [H, R + 70, 0], [H, R + 89, 0], 4)
-  box(frame, 'black', H, R + 79, 0, 33, 6, 22, 3)
-  for (const s of [-1, 1]) bar(frame, 'red', [A, R, s * 10], [A - 55, R + 56, s * 10], 2.7)
+  // Raise the down tube before crossing the steered front tyre envelope.
+  bar(frame, 'red', [X, R + 7, 0], [F - 64, R + 59, 0], 5)
+  bar(frame, 'red', [F - 64, R + 59, 0], [F, R + 69, 0], 4)
+  rod(frame, 'dred', F, R + 71, 0, 7, 10, 'y')
+  bar(frame, 'silver', [H, R + 70, 0], [H, R + 84, 0], 4)
+  box(frame, 'black', H, R + 81, 0, 33, 6, 22, 3)
+  for (const z of [-6, 6]) box(frame, 'navy', H - 3, R + 86, z, 16, 5.4, 4, 1)
+  // Stationary end plate ties the motor stator to a lower cradle.
+  const saddle = mark(group(body, assembly.x + 14, assembly.y, 0), 'motor')
+  box(saddle, 'silver', 0, 0, 0, 3, 35, 18, 1)
+  for (const side of [-1, 1]) {
+    bar(saddle, 'navy', [0, -14, side * 6], [-5, -P.shellDia / 2 + 3, side * 6], 1.6)
+    bolt(saddle, 0, 12, side * 9, side, 1.5)
+  }
+  for (const s of [-1, 1]) bar(frame, 'red', [A - 5, R + 4, s * 12], [A - 55, R + 56, s * 12], 2.7)
   const pack = mark(tag(group(body, ...assembly.pack), '电池', [-40, 24, -39]), 'pack')
   box(pack, 'navy', 0, 0, 0, 54, 16, 28, 2)
   for (const dx of [-14, 14]) box(pack, 'gold', dx, 0, 0, 4, 16.2, 28.2)
@@ -271,9 +326,22 @@ export function createBike(parent, P) {
         0.58,
       )
   }
-  const servo = mark(group(fork, -26, R + 62, 0), 'servo')
-  box(servo, 'blue', 0, 0, 0, 23, 12, 23)
-  rod(servo, 'silver', 5, 8, 0, 3, 4, 'y')
+  // The servo case is fixed to the chassis. Two equal horns and the tie rod
+  // form a parallelogram about vertical steering axes 34 mm apart.
+  const servo = mark(group(frame, F - 34, R + 80, 0), 'servo')
+  box(servo, 'blue', -4, 0, 0, 23, 12, 12)
+  box(servo, 'black', -4, -7, 0, 28, 2, 14)
+  rod(servo, 'silver', 0, 7, 0, 3, 4, 'y')
+  for (const dx of [-14, 6]) box(servo, 'dred', dx, -10, 0, 4, 5, 9)
+  const horn = group(servo, 0, 9, 0)
+  const arm = mark(group(fork, 0, R + 89, 0), 'servo')
+  for (const lever of [horn, arm]) {
+    box(lever, 'navy', 0, 0, 7, 4, 2, 16)
+    rod(lever, 'gold', 0, 1, 14, 1.55, 6, 'y')
+  }
+  const tie = mark(group(frame), 'servo')
+  bar(tie, 'silver', [0, 0, 0], [34, 0, 0], 1.2)
+  for (const end of [0, 34]) rod(tie, 'black', end, 0, 0, 2.3, 2.1, 'y')
   box(rear, 'dred', 0, 57, 0, 67, 4, 35, 1)
   box(rear, 'red', 0, 70, 0, 66, 23, 36, 4)
   box(rear, 'dred', 0, 79, 0, 66.7, 2, 36.6, 0.9)
@@ -283,10 +351,11 @@ export function createBike(parent, P) {
   box(rear, 'silver', 0, 76, 20, 6, 4, 1)
   box(rear, 0xff6529, -33, 72, 0, 2, 6, 21)
   box(fork, 'red', 0, R + 60, 0, 11, 8, 30, 3)
-  rod(fork, 'red', 0, R + 62, 0, 7, 22, 'y')
-  rod(fork, 'silver', 0, R + 86, 0, 4, 28, 'y')
-  for (let y of [52, 73, 76]) rod(fork, 'black', 0, R + y, 0, 6, 2, 'y')
-  const basket = tag(group(fork, 12, R + 88, 0), '前篮', [18, 35, 0])
+  rod(fork, 'red', 0, R + 62, 0, 6, 5, 'y')
+  rod(fork, 'silver', 0, R + 80, 0, 4, 40, 'y')
+  for (let y of [65, 78]) rod(fork, 'black', 0, R + y, 0, 6, 2, 'y')
+  for (const z of [-7, 7]) bar(fork, 'navy', [0, R + 70, 0], [14, R + 74, z], 1.8)
+  const basket = tag(group(fork, 24, R + 88, 0), '前篮', [18, 35, 0])
   basket.rotation.z = 0.09
   box(basket, 'amber', 0, -14, 0, 29, 4, 36)
   for (let side of [-1, 1]) {
@@ -322,7 +391,7 @@ export function createBike(parent, P) {
     frame,
     'black',
     [
-      [A + 12, R + 60, 4],
+      [A - 8, R + 62, 9],
       [A + 30, R + 54, 9],
       [A + 40, R + 69, 7],
       [H + 10, R + 80, 0],
@@ -333,59 +402,135 @@ export function createBike(parent, P) {
     frame,
     'black',
     [
-      [F - 9, R + 97, 8],
-      [F - 2, R + 79, 11],
-      [F - 14, R + 68, 7],
-      [H + 6, R + 69, 0],
+      [F - 47, R + 80, 0],
+      [F - 54, R + 69, 6],
+      [H + 9, R + 63, 7],
+      [A + 25, R + 57, 9],
+      [A - 8, R + 65, 9],
     ],
     1.1,
   )
-  let gears = []
-  for (let j = 0; j < 3; j++) {
-    let g = tag(group(frame, A + j * 35, R, 16), '传动 ' + j, [0, 0, 24])
-    mark(g, 'gear')
-    gears.push(g)
-    mesh(g, part('gear_' + j, gear(j == 1 ? 50 : 20, j == 1 ? 1.57 : 2.08)), j == 1 ? 'dred' : 'black')
-    rod(g, 'silver', 0, 0, 0, 4, 6)
+  const gears = shafts.map(({ x, y, n, name, bore }, i) => {
+    const g = mark(tag(group(frame, A + x, R + y, gearZ), name, [0, 0, 26 + i * 12]), 'gear')
+    const disc = mesh(g, part('gear_' + i, gear(n, bore)), ['gold', 'navy', 'dred', 'navy'][i])
+    disc.userData.teeth = n
+    rod(g, i === 2 ? 'silver' : 'black', 0, 0, 0, i === 2 ? 3.8 : 5, 6)
+    // Radial index marks make rotation direction visible at low speed.
+    const stripe = group(g)
+    stripe.rotation.z = pi / 6
+    box(stripe, i === 0 ? 'navy' : 'gold', n * 0.35, 0, 2.15, n * 0.15, 1.2, 0.3, 0.12)
+    if (i === 1 || i === 3) {
+      for (let side of [-1, 1]) bolt(g, 0, side * 4.1, 3, 1, 1)
+    }
+    return g
+  })
+  const axles = []
+  for (const x of [A, X]) {
+    const axle = mark(group(frame, x, R, 0), 'gear')
+    axles.push(axle)
+    const shaft = flatShape(2, 1.55)
+    mesh(axle, plate(shaft, x === X ? 60 : 39, 0), 'silver', 0, 0, x === X ? 0 : 3.5)
+    for (const side of [-1, 1]) rod(axle, 'silver', 0, 0, side * 12, 2, 4)
+    for (const s of [-1, 1]) rod(axle, 'gold', 0, 0, s * 15, 3.6, 1.6)
   }
-  const drive = mark(group(frame, A + 35, R, -25), 'drive')
-  box(drive, 'rubber', 0, 0, -3, 15, 13, 18, 2)
-  box(drive, 'gold', 0, 0, 9, 14, 12, 8)
-  box(drive, 'pcb', 0, 0, -12, 15, 13, 2)
-  rod(drive, 'silver', 0, 0, 19, 1.5, 12)
-  rod(frame, 'black', X, R, 0, 11, 40)
-  rod(frame, 'silver', X, R, 0, 3, 60)
+  rod(frame, 'silver', A + 35, R, 17, 2, 14)
+  bolt(frame, A + 35, R, 23, 1, 3)
+  // Pinion faces inward. The motor is bolted to a stationary bridge, outside
+  // the wheel, not to a shaft running through the spokes.
+  const drive = mark(tag(group(frame, A - 24, R + 18, 0), '行驶电机', [0, 0, 89]), 'drive')
+  const mount = new T.Shape()
+  mount.moveTo(-17, -12)
+  mount.lineTo(10, -12)
+  mount.lineTo(10, 17)
+  mount.lineTo(-17, 17)
+  mount.closePath()
+  hole(mount, 0, 0, 3.1)
+  for (const sign of [-1, 1]) {
+    hole(mount, sign * 5, 0, 1)
+    bolt(drive, sign * 5, 0, 24, -1, 1.5)
+  }
+  for (const y of [-8, 13]) {
+    hole(mount, -14, y, 1.65)
+    rod(drive, 'silver', -14, y, 18, 2.7, 12)
+    bolt(drive, -14, y, 28, 1, 2.3)
+    bar(frame, 'dred', [A - 38, R + 18 + y, 12], [A - 24, R + 24, 12], 3.2)
+  }
+  bar(frame, 'red', [A - 24, R + 24, 12], [A - 5, R + 5, 12], 3)
+  mesh(drive, part('motor_mount', plate(mount, 4, 0)), 'navy', 0, 0, 26)
+  box(drive, 'gold', 0, 0, 32, 15, 13, 8)
+  box(drive, 'silver', 0, 0, 44, 13, 11, 16, 2)
+  box(drive, 'pcb', 0, 0, 53, 14, 12, 2)
+  rod(drive, 'black', 0, 0, 55, 4, 2)
+  mesh(gears[0], plate(flatShape(1.5, 1.15), 13, 0), 'silver', 0, 0, 3)
+  // External 6 V buck and H-bridge, short leads to the geared drive.
+  const driver = mark(group(frame, A - 38, R + 53, 24), 'drive')
+  for (const dx of [-10, 10]) bar(frame, 'navy', [A - 38 + dx, R + 57, 16], [A - 38 + dx, R + 57, 24], 1.5)
+  box(driver, 'pcb', 0, 0, 0, 27, 15, 2)
+  box(driver, 'black', 5, 0, 2.5, 10, 9, 3)
+  rod(driver, 'silver', -7, 0, 3, 4.5, 4)
+  for (const s of [-1, 1]) {
+    const color = s === 1 ? 'red' : 'black'
+    tube(
+      frame,
+      color,
+      [
+        [A - 38 + s * 3, R + 66, 10],
+        [A - 38 + s * 3, R + 63, 22],
+        [A - 38 + s * 3, R + 57, 24],
+      ],
+      0.8,
+    )
+    tube(
+      frame,
+      color,
+      [
+        [A - 34 + s * 2, R + 49, 26],
+        [A - 39 + s * 2, R + 42, 42],
+        [A - 34 + s * 2, R + 32, 54],
+        [A - 24 + s * 3, R + 23, 54],
+      ],
+      0.75,
+    )
+  }
+  const crankCase = new T.Shape()
+  crankCase.absarc(0, 0, 9, 0, tau, false)
+  hole(crankCase, 0, 0, 3)
+  mesh(frame, plate(crankCase, 19, 0), 'black', X, R, 0)
+  rod(frame, 'silver', H, Y, 0, 1.55, 76)
+  for (const side of [-1, 1]) bar(frame, 'navy', [H, R + 79, side * 9], [H, Y, side * 33], 2.3)
   // Side plate and bearing bores for the transmission test fixture
   const support = new T.Shape()
   support.absarc(0, 0, 12, pi / 2, pi * 1.5, false)
   support.absarc(70, 0, 12, -pi / 2, pi / 2, false)
   support.closePath()
-  for (let x of [0, 35, 70]) hole(support, x, 0, x === 35 ? 1.65 : 2.1)
+  for (let x of [0, 35, 70]) hole(support, x, 0, 2.1)
   for (let x of [12, 58]) for (let y of [-7, 7]) hole(support, x, y, 1.65)
   part('drive_jig', plate(support, 4, 0))
   part('fork_leg', link(60, 5.5, 5, 2.1))
   part('frame_top', link(Math.hypot(L - 52, 9), 5.5, 6))
-  part('frame_down', link(Math.hypot(L - 70, 58), 6, 6))
-  part('chainstay', link(70, 6, 5, 2.1))
+  part('frame_down', link(Math.hypot(L - 134, 52), 6, 6))
+  part('frame_head', link(Math.hypot(64, 10), 5, 5))
+  part('steering_link', link(34, 3.2, 2.1, 1.6))
   const legs = []
   for (const s of [-1, 1]) {
     const g = tag(group(body, 0, 0, s * 35), '腿部 ' + s, [0, 0, s * 39])
     mark(g, 'legs')
-    const crank = mesh(g, part('crank_' + s, link(P.r, 5, 5, 2.05)), 'black', X, R, -s * 8)
+    const crank = mesh(g, part('crank_' + s, link(P.r, 5, 5, 2.05, s)), 'black', X, R, -s * 8)
     const up = mesh(g, part('thigh_' + s, link(P.a, 5.4, 5)), 'gold', H, Y, 0)
     const lo = mesh(g, part('shin_' + s, link(P.b, 4.8, 4.5)), 'gold', 0, 0, s * 5)
     const knee = group(g),
       foot = group(g)
     bolt(g, H, Y, s * 4, s)
+    rod(knee, 'silver', 0, 0, s * 2.5, 1.55, 11)
     bolt(knee, 0, 0, s * 8, s)
-    rod(foot, 'silver', 0, 0, 0, 2, 19)
+    rod(foot, 'silver', 0, 0, 0, 1.55, 22)
     box(foot, 'black', 0, -3, 0, 17, 3, 12)
     sph(foot, 'gold', 3, 0, 0, 10, 3.4, 6)
     for (let i = -1; i <= 1; i++) sph(foot, 'gold', 10, 0, i * 3.9, 6, 2.6, 2.1)
     bolt(foot, 0, 0, s * 9.8, s, 2.5)
     legs.push({ s, up, lo, knee, foot, crank })
   }
-  const belly = tag(group(body, H, Y + 19, 0), '鸟身', [0, 48, -42])
+  const belly = tag(group(body, H, assembly.y, 0), '鸟身', [0, 48, -42])
   const contour = [...profile(P), ...profile(P, true).reverse(), profile(P)[0]].map(
     ([x, r]) => new T.Vector2(r, x),
   )
@@ -398,7 +543,7 @@ export function createBike(parent, P) {
   for (let j = 0; j < 3; j++) {
     sph(belly, 'white', -43, 4 + j * 7, 0, 23 - j * 2, 6.7, 10).rotation.z = -0.2 - j * 0.13
   }
-  const neck = tag(group(body, H + 20, Y + 12, 0), '头颈', [0, 74, 0])
+  const neck = tag(group(body, H + 20, Y + 20, 0), '头颈', [0, 74, 0])
   tube(
     neck,
     'white',
@@ -473,7 +618,12 @@ export function createBike(parent, P) {
   const shroud = mesh(motor, plate(guard, 9.4, 0), 'navy', -17)
   shroud.rotation.y = pi / 2
   const fly = mark(group(motor, -17, 0, 0), 'fly')
-  for (const i of [-1, 1]) rod(fly, 'silver', i * 2.5, 0, 0, 25, 4.4, 'x')
+  const rimShape = new T.Shape()
+  rimShape.absarc(0, 0, 25, 0, tau, false)
+  hole(rimShape, 0, 0, 19)
+  mesh(fly, plate(rimShape, 9.4, 0), 'silver').rotation.y = pi / 2
+  rod(fly, 'navy', 0, 0, 0, 19, 1.8, 'x')
+  rod(fly, 'black', 0, 0, 0, 5, 10, 'x')
   rod(fly, 'rubber', -5.8, 0, 0, 17, 2.4, 'x')
   for (let i = 0; i < 6; i++)
     rod(fly, 'silver', -7, 11 * Math.cos((i * pi) / 3), 11 * Math.sin((i * pi) / 3), 2.1, 1, 'x')
@@ -512,9 +662,39 @@ export function createBike(parent, P) {
     for (const [object, key] of owners) object.material.emissive.setHex(key === id ? 0x007a73 : 0)
   }
   const shellParts = [shroud, rear, belly, neck, ...mov.filter((a) => a[0].name == '翅膀').map((a) => a[0])]
+  let isolated = false
+  const ghosts = new Map()
+  function isolate(v) {
+    if (isolated === v) return
+    isolated = v
+    if (v) {
+      for (const [obj, id] of owners) {
+        if (['gear', 'bearing'].includes(id)) continue
+        if (legs.some((l) => l.crank === obj)) continue
+        ghosts.set(obj, [
+          obj.material.transparent,
+          obj.material.opacity,
+          obj.material.depthWrite,
+          obj.castShadow,
+        ])
+        obj.material.transparent = true
+        obj.material.opacity = id === 'drive' ? 0.16 : id === 'wheel' ? 0.28 : 0.055
+        obj.material.depthWrite = false
+        obj.castShadow = false
+        obj.material.needsUpdate = true
+      }
+    } else {
+      for (const [obj, values] of ghosts) {
+        ;[obj.material.transparent, obj.material.opacity, obj.material.depthWrite, obj.castShadow] = values
+        obj.material.needsUpdate = true
+      }
+      ghosts.clear()
+      lastCut = undefined
+    }
+  }
   let lastCut
   function setCut(cut) {
-    if (cut === lastCut) return
+    if (cut === lastCut || isolated) return
     lastCut = cut
     for (const o of shellParts)
       o.traverse((m) => {
@@ -528,11 +708,18 @@ export function createBike(parent, P) {
   }
   function pose(S, e, cut) {
     marker.position.set(...assembly.center).applyAxisAngle(new T.Vector3(1, 0, 0), S.tilt)
+    // Rolling a rounded tyre lifts the contact plane slightly.
+    body.position.y = 4.8 * (1 - Math.cos(S.tilt))
     body.rotation.x = S.tilt
     fork.rotation.y = -S.steer
     wheels[0].rotation.z = -S.spin
     wheels[1].rotation.z = -S.frontSpin
-    for (let j = 0; j < 3; j++) gears[j].rotation.z = j == 1 ? S.spin * 0.4 + pi / 50 : -S.spin
+    horn.rotation.y = -S.steer
+    tie.position.set(F - 34 - 14 * Math.sin(S.steer), R + 91, 14 * Math.cos(S.steer))
+    const theta = angles(S.spin)
+    gears.forEach((g, j) => (g.rotation.z = theta[j]))
+    axles[0].rotation.z = theta[1]
+    axles[1].rotation.z = theta[3]
     fly.rotation.x = S.flyAngle
     for (const { wing, s, len } of arms) {
       let th = S.steer,
@@ -542,20 +729,16 @@ export function createBike(parent, P) {
       wing.scale.x = Math.hypot(dx, dz) / Math.hypot(len, 4)
     }
     for (let { s, up, lo, knee, foot, crank } of legs) {
-      let ph = -S.spin + (s < 0 ? pi : 0),
-        x = X + P.r * Math.cos(ph),
-        y = R + P.r * Math.sin(ph),
-        dx = x - H,
-        dy = y - Y,
-        d = Math.hypot(dx, dy),
-        a =
-          Math.atan2(dy, dx) +
-          Math.acos(T.MathUtils.clamp((P.a ** 2 + d * d - P.b ** 2) / (2 * P.a * d), -1, 1)),
-        u = H + P.a * Math.cos(a),
-        v = Y + P.a * Math.sin(a)
+      const ph = theta[3] + (s < 0 ? pi : 0)
+      const joint = linkage(P, ph)
+      const { a, b } = joint,
+        u = H + joint.u,
+        v = Y + joint.v,
+        x = H + joint.x,
+        y = Y + joint.y
       up.rotation.z = a
       lo.position.set(u, v, s * 5)
-      lo.rotation.z = Math.atan2(y - v, x - u)
+      lo.rotation.z = b
       knee.position.set(u, v, 0)
       foot.position.set(x, y, 0)
       crank.rotation.z = ph
@@ -570,7 +753,9 @@ export function createBike(parent, P) {
   }
   function files() {
     const prev = mov.map(([o]) => o.position.clone()),
-      tilt = body.rotation.x
+      tilt = body.rotation.x,
+      dy = body.position.y
+    body.position.y = 0
     body.rotation.x = 0
     mov.forEach(([o, p]) => o.position.copy(p))
     body.updateWorldMatrix(true, true)
@@ -587,6 +772,7 @@ export function createBike(parent, P) {
     ])
       out[name + '_reference.stl'] = stl(obj)
     body.rotation.x = tilt
+    body.position.y = dy
     mov.forEach(([o], i) => o.position.copy(prev[i]))
     return out
   }
@@ -597,5 +783,5 @@ export function createBike(parent, P) {
       m.material?.dispose()
     })
   }
-  return { root, pose, files, dispose, focus, owners, setCut }
+  return { root, pose, files, dispose, focus, owners, setCut, isolate }
 }

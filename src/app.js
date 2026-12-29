@@ -1,3 +1,5 @@
+import { diagram, updateDrive, drivePanel } from './driveView.js'
+import { shafts, solidParts } from './transmission.js'
 import { layout, inspect, bom } from './engineering.js'
 import { stepSolid } from './step.js'
 import { viewport } from './scene.js'
@@ -108,8 +110,8 @@ window.bootHtml =
   '<!doctype html>' +
   document.documentElement.outerHTML.replace(/<script>window\.phoneLinks=.*?<\/script>/, '')
 document.body.innerHTML = `<header><div class="logo">${logo}Pelican Lab</div><nav>${sections.map((n, i) => btn('n' + i, [Box, Layers, Cpu, CodeXml, ChartNoAxesCombined][i], n)).join('')}</nav><div class="right">${btn('help', CircleHelp, '', 'flat', '操作帮助')}${btn('export', Download, '导出工程', 'primary')}</div></header>
-<main><div class="workspace"><section class="stage" id="stage"><div id="viewport"></div>
-<div class="title"><div class="line"><h1>鹈鹕自平衡自行车</h1><span class="badge" id="status">运行中</span></div><div class="muted" style="margin-top:4px">PB-01 · v1.2　/　<span id="caption">动力学仿真</span></div></div>
+<main><div class="workspace"><section class="stage" id="stage"><div id="viewport"></div><div id="hitNote" hidden></div>
+<div class="title"><div class="line"><h1>鹈鹕自平衡自行车</h1><span class="badge" id="status">运行中</span></div><div class="muted" style="margin-top:4px">PB-01 · v1.3　/　<span id="caption">动力学仿真</span></div></div>
 <div id="session" class="session"></div><div class="tools">${btn('home', Focus, '', 'square', '恢复视角')}${btn('grid', Grid3x3, '', 'square on', '显示或隐藏网格')}${btn('cut', ScanLine, '', 'square', '透视外壳')}${btn('snap', Camera, '', 'square', '保存模型截图')}${btn('full', Maximize, '', 'square', '全屏')}</div>
 <div class="viewbar">${['视角', '侧视', '正视', '俯视'].map((n, i) => btn('view' + i, i ? null : Box, i ? n : '3D', i ? '' : 'on')).join('')}</div>
 <div class="tool">${btn('play', Pause, '', 'primary square', '暂停仿真')}${btn('reset', RotateCcw, '', 'square', '重置仿真')}<span class="mono" id="timer">00:00.00</span><i></i><select aria-label="仿真倍率" id="rate"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1.0×</option><option value="2">2.0×</option></select></div>
@@ -126,6 +128,8 @@ let S = init(),
   scene = viewport($('viewport'), P),
   tab = 0,
   tuning = false,
+  drivetrain = false,
+  closeup = false,
   explosion = 0,
   cut = false,
   imported = null,
@@ -210,7 +214,7 @@ function reset() {
   imported = null
   logMeta = null
   showSession()
-  S = init()
+  S = init(P)
   remain = 0
   rows = [row(S, P)]
   setPlay(true)
@@ -228,7 +232,9 @@ const setCut = (v) => {
 on('cut', () => setCut(!cut))
 on('grid', () => scene.grid($('grid').classList.toggle('on')))
 function view(i) {
-  scene.reset(['persp', 'side', 'front', 'top'][i])
+  closeup = i === 4
+  if ($('inspectDrive')) $('inspectDrive').textContent = closeup ? '返回整车' : '传动特写'
+  scene.reset(['persp', 'side', 'front', 'top', 'drive'][i])
   for (let j = 0; j < 4; j++) $('view' + j).classList.toggle('on', i === j)
 }
 for (let i = 0; i < 4; i++) on('view' + i, () => view(i))
@@ -264,53 +270,55 @@ function control() {
         btn('restore', RotateCcw, '', 'flat', '恢复默认参数') +
         '</div>',
     ) +
-    `<div class="tab">${btn('drive', null, '骑行控制', tuning ? '' : 'active')}${btn('tune', null, '物理参数', tuning ? 'active' : '')}</div>` +
-    (tuning
-      ? range('mass', '整车质量', 300, 950, 1, 'g') +
-        range('h', '重心高度', 70, 175, 0.1, 'mm') +
-        range('J', '飞轮惯量', 1, 12, 0.1, '×10⁻⁵ kg·m²') +
-        range('kp', '倾角增益 Kp', 0.1, 6, 0.05) +
-        range('kd', '角速度阻尼 Kd', 0, 0.6, 0.01) +
-        range('kw', '轮速反馈 Kw', 0, 0.6, 0.01, '×10⁻³') +
-        range('limit', '力矩上限', 10, P.kind === 'bench' ? 25 : 100, 1, 'mN·m') +
-        range('rpmMax', '转速保护', 400, P.kind === 'bench' ? 800 : 5000, 50, 'rpm') +
-        range('wind', '周期扰动', 0, 4, 0.1, '×') +
-        range('bus', '开路电压', 8, 12.6, 0.1, 'V') +
-        range('internal', '电池内阻', 0, 1, 0.01, 'Ω') +
-        range('R', '电机等效电阻', 0.5, 12, 0.1, 'Ω') +
-        range('Ke', '反电动势常数', 0.01, 0.1, 0.001, 'V·s/rad') +
-        range('noise', '姿态噪声幅度', 0, 0.2, 0.001, '°') +
-        range('lag', '传感延迟', 0, 40, 2, 'ms') +
-        range('random', '随机侧推幅度', 0, 3, 0.1, '×') +
-        range('seed', '随机种子', 1, 999, 1) +
-        '<p class="note">种子从重置后生效。电气参数是假设值，不能作为硬件额定值。</p>'
-      : '<div class="drive">' +
-        toggle('balance', '自平衡系统', C.on) +
-        range('speed', '目标速度', -P.maxSpeed, P.maxSpeed, 0.01, 'm/s', '后退', '前进') +
-        range('steer', '前轮转角', -P.maxSteer, P.maxSteer, 1, '°', '左转', '右转') +
-        '<div class="buttons">' +
-        btn('stop', CircleStop, '停车') +
-        btn('center', Compass, '回正') +
-        '</div><div class="divide"><div class="row"><h3>侧向扰动</h3><select class="profile" id="pulse" aria-label="侧推强度">' +
-        [0.02, 0.04, 0.06, 0.08, 0.1, 0.12]
-          .map(
-            (v) =>
-              '<option value="' +
-              v +
-              '" ' +
-              (v === P.pulse ? 'selected' : '') +
-              '>' +
-              v.toFixed(2) +
-              ' N·m</option>',
-          )
-          .join('') +
-        '</select></div><div class="buttons">' +
-        btn('left', ArrowLeft, '向左推') +
-        btn('right', ArrowRight, '向右推') +
-        '</div></div><div class="divide">' +
-        toggle('explode', '爆炸视图', !!explosion) +
-        btn('remote', Gamepad2, '虚拟遥控器', 'remote') +
-        '</div></div>')
+    `<div class="tab">${btn('drive', null, '骑行控制', tuning || drivetrain ? '' : 'active')}${btn('train', null, '动力传动', drivetrain ? 'active' : '')}${btn('tune', null, '物理参数', tuning ? 'active' : '')}</div>` +
+    (drivetrain
+      ? drivePanel(P, toggle, range, btn)
+      : tuning
+        ? range('mass', '整车质量', 300, 950, 1, 'g') +
+          range('h', '重心高度', 70, 175, 0.1, 'mm') +
+          range('J', '飞轮惯量', 1, 12, 0.1, '×10⁻⁵ kg·m²') +
+          range('kp', '倾角增益 Kp', 0.1, 6, 0.05) +
+          range('kd', '角速度阻尼 Kd', 0, 0.6, 0.01) +
+          range('kw', '轮速反馈 Kw', 0, 0.6, 0.01, '×10⁻³') +
+          range('limit', '力矩上限', 10, P.kind === 'bench' ? 25 : 100, 1, 'mN·m') +
+          range('rpmMax', '转速保护', 400, P.kind === 'bench' ? 800 : 5000, 50, 'rpm') +
+          range('wind', '周期扰动', 0, 4, 0.1, '×') +
+          range('bus', '开路电压', 8, 12.6, 0.1, 'V') +
+          range('internal', '电池内阻', 0, 1, 0.01, 'Ω') +
+          range('R', '电机等效电阻', 0.5, 12, 0.1, 'Ω') +
+          range('Ke', '反电动势常数', 0.01, 0.1, 0.001, 'V·s/rad') +
+          range('noise', '姿态噪声幅度', 0, 0.2, 0.001, '°') +
+          range('lag', '传感延迟', 0, 40, 2, 'ms') +
+          range('random', '随机侧推幅度', 0, 3, 0.1, '×') +
+          range('seed', '随机种子', 1, 999, 1) +
+          '<p class="note">种子从重置后生效。电气参数是假设值，不能作为硬件额定值。</p>'
+        : '<div class="drive">' +
+          toggle('balance', '自平衡系统', C.on) +
+          range('speed', '目标速度', -P.maxSpeed, P.maxSpeed, 0.01, 'm/s', '后退', '前进') +
+          range('steer', '前轮转角', -P.maxSteer, P.maxSteer, 1, '°', '左转', '右转') +
+          '<div class="buttons">' +
+          btn('stop', CircleStop, '停车') +
+          btn('center', Compass, '回正') +
+          '</div><div class="divide"><div class="row"><h3>侧向扰动</h3><select class="profile" id="pulse" aria-label="侧推强度">' +
+          [0.02, 0.04, 0.06, 0.08, 0.1, 0.12]
+            .map(
+              (v) =>
+                '<option value="' +
+                v +
+                '" ' +
+                (v === P.pulse ? 'selected' : '') +
+                '>' +
+                v.toFixed(2) +
+                ' N·m</option>',
+            )
+            .join('') +
+          '</select></div><div class="buttons">' +
+          btn('left', ArrowLeft, '向左推') +
+          btn('right', ArrowRight, '向右推') +
+          '</div><div class="row touchPush"><label for="pressMode">点选模型</label><select class="profile" id="pressMode"><option value="0">查看部件</option><option value="-1">向左施力</option><option value="1">向右施力</option></select></div><p class="note" id="pushInfo" hidden></p></div><div class="divide">' +
+          toggle('explode', '爆炸视图', !!explosion) +
+          btn('remote', Gamepad2, '虚拟遥控器', 'remote') +
+          '</div></div>')
   )
 }
 function links() {
@@ -353,7 +361,7 @@ function showSession() {
 function sessions() {
   popup(
     '实验记录',
-    '<p>自动记录本次重置以来的每次输入、参数改动、随机种子和倍率。回放会从初始状态重新计算并在末尾暂停。</p><div class="buttons">' +
+    '<p>自动记录本次重置以来的每次输入、参数改动、随机种子和倍率。回放会从初始状态重新计算并在末尾暂停。旧版本实验按新版动力学计算，结果可能不同。</p><div class="buttons">' +
       btn('saveTrial', Download, '保存 JSON', 'primary') +
       btn('loadTrial', Upload, '导入实验') +
       btn('replayTrial', Play, '重播本次') +
@@ -387,6 +395,7 @@ function startReplay(t) {
   $('modal').close()
   reset()
   replay = t
+  S = init(t.events[0].p)
   rows = [row(S, t.events[0].p)]
   showSession()
   navigate(0)
@@ -410,19 +419,34 @@ function replayInput() {
   }
 }
 function controls() {
+  $('viewport').style.cursor = ''
   $('aside').innerHTML = control()
   links()
+  on('train', () => {
+    drivetrain = true
+    tuning = false
+    explode(0)
+    view(4)
+    controls()
+    $('aside').scrollTop = 0
+  })
   on('drive', () => {
+    if (closeup) view(0)
+    drivetrain = false
     tuning = false
     controls()
   })
   on('tune', () => {
+    if (closeup) view(0)
+    drivetrain = false
     tuning = true
     controls()
   })
   $('profile').onchange = () => {
     const kind = $('profile').value
-    const design = Object.fromEntries([...dimensions, 'mass', 'h'].map((k) => [k, P[k]]))
+    const design = Object.fromEntries(
+      [...dimensions, 'mass', 'h', 'frontShare', 'lateral'].map((k) => [k, P[k]]),
+    )
     Object.assign(P, preset(kind), design)
     C.on = true
     setCommand(Math.min(P.maxSpeed, 0.24), 0)
@@ -430,7 +454,6 @@ function controls() {
     controls()
     reset()
   }
-  if ($('pulse')) $('pulse').onchange = () => (P.pulse = +$('pulse').value)
   on('restore', () => {
     Object.assign(P, preset(P.kind))
     setCommand(0.24, 0)
@@ -441,7 +464,35 @@ function controls() {
     controls()
     reset()
   })
-  if (!tuning) {
+  if (drivetrain) {
+    const setPower = (v) => {
+      P.driveOn = +v
+      $('driveOn').setAttribute('aria-checked', !!v)
+      $('coast').textContent = v ? '断电滑行' : '恢复供电'
+      updateDrive(S, P)
+    }
+    setPower(P.driveOn)
+    $('inspectDrive').textContent = closeup ? '返回整车' : '传动特写'
+    on('inspectDrive', () => view(closeup ? 0 : 4))
+    for (const id of ['driveOn', 'coast']) on(id, () => setPower(!P.driveOn))
+    on('backdrive', () => {
+      setPower(true)
+      setCommand(C.speed < 0 ? 0.2 : -0.2, 0)
+    })
+  } else if (!tuning) {
+    const hint = () => {
+      const active = +$('pressMode').value
+      if (active) explode(0)
+      $('viewport').style.cursor = active ? 'crosshair' : ''
+      $('pushInfo').hidden = !active
+      $('pushInfo').textContent =
+        '点击车轮或头盔比较力臂。横向力 ' + ((P.pulse * 1000) / P.h).toFixed(2) + ' N，作用高度决定初始力矩。'
+    }
+    $('pressMode').onchange = hint
+    $('pulse').onchange = () => {
+      P.pulse = +$('pulse').value
+      hint()
+    }
     on('balance', () => {
       C.on = !C.on
       $('balance').setAttribute('aria-checked', C.on)
@@ -450,7 +501,13 @@ function controls() {
     on('right', () => push(1))
     on('stop', () => setCommand(0, C.steer))
     on('center', () => setCommand(C.speed, 0))
-    on('explode', () => explode(1 - explosion))
+    on('explode', () => {
+      if (!explosion) {
+        $('pressMode').value = '0'
+        hint()
+      }
+      explode(1 - explosion)
+    })
     on('remote', remote)
   }
 }
@@ -561,6 +618,8 @@ function graph(canvas, data, k, color, big = false, overlay = []) {
   g.fill()
 }
 function navigate(i) {
+  $('viewport').style.cursor = ''
+  if (closeup && i !== 0) view(0)
   tab = i
   if (i !== 1) scene.focus(null, false)
   for (let j = 0; j < 5; j++) $('n' + j).classList.toggle('selected', j === i)
@@ -579,7 +638,7 @@ for (let i = 0; i < 5; i++) on('n' + i, () => navigate(i))
 on('help', () =>
   popup(
     '操作帮助',
-    '<p>左键拖动旋转模型，滚轮或双指缩放。使用 W / S 前进和后退，A / D 控制方向，松键停止对应动作。空格暂停，R 重启。</p><p>试试向左推，再关闭自平衡并重复。触发保护后先开启平衡，再点重置。</p><h3>仿真边界</h3><p>固定 2 ms 步长，模型包含单自由度横滚、动量轮反馈、简化力矩响应、低速单轨运动和双连杆逆运动学。跟车视角下地面相对移动。忽略轮胎侧滑、结构弹性与电池热衰减。空载时的微振来自可调周期扰动。</p><p>数据为模拟计算。机械、电路与固件均属原型，未通过实物验证。</p>',
+    '<p>左键拖动旋转模型，滚轮或双指缩放。使用 W / S 前进和后退，A / D 控制方向，松键停止对应动作。空格暂停，R 重启。</p><p>在「动力传动」关闭行驶供电，观察滑行与齿轮联动。在「点选模型」选择施力方向，试着推头盔和车轮。触发保护后先开启平衡，再点重置。</p><h3>仿真边界</h3><p>固定 2 ms 步长，模型包含单自由度横滚、动量轮反馈、简化力矩响应、低速单轨运动和双连杆逆运动学。跟车视角下地面相对移动。附着力限制驱动和转弯。模拟纵向打滑，未模拟完整侧滑、结构弹性与电池热衰减。空载时的微振来自可调周期扰动。</p><p>数据为模拟计算。机械、电路与固件均属原型，未通过实物验证。</p>',
   ),
 )
 const held = new Set()
@@ -640,6 +699,7 @@ function frame(now) {
   if ($('aside').inert !== !!replay) $('aside').inert = !!replay
   if (now - prev >= 70) {
     prev = now
+    updateDrive(S, P)
     $('timer').textContent =
       String(Math.floor(S.t / 60)).padStart(2, '0') + ':' + (S.t % 60).toFixed(2).padStart(5, '0')
     $('power').textContent =
@@ -677,8 +737,29 @@ const dimensions = [
 let selectedPart = 'shell',
   showCG = true,
   panel = 'dimensions'
-scene.onPick((id) => {
+let hitTimer
+scene.onPick((id, point, x, y) => {
   if (!id || replay) return
+  const direction = Number($('pressMode')?.value)
+  if (direction && tab === 0) {
+    if (S.fall || explosion) return
+    const lever = Math.max(0, point.y)
+    push((direction * lever) / P.h)
+    const popup = $('hitNote')
+    popup.textContent =
+      (direction > 0 ? '右推' : '左推') +
+      ' · ' +
+      Math.round(lever) +
+      ' mm · ' +
+      ((P.pulse * lever) / P.h).toFixed(3) +
+      ' N·m'
+    popup.style.left = Math.max(8, Math.min(x - 70, $('stage').clientWidth - 193)) + 'px'
+    popup.style.top = Math.max(10, y - 42) + 'px'
+    popup.hidden = false
+    clearTimeout(hitTimer)
+    hitTimer = setTimeout(() => (popup.hidden = true), 1600)
+    return
+  }
   selectedPart = id
   panel = 'parts'
   navigate(1)
@@ -709,7 +790,12 @@ function geoCheck() {
     g.center.map(mm).join(' / ') +
     ' mm'
   $('applyMass').textContent =
-    +mm(g.center[1]) === P.h && Math.round(g.mass) === P.mass ? '已用于仿真' : '将质量与重心高度用于仿真'
+    +mm(g.center[1]) === P.h &&
+    Math.round(g.mass) === P.mass &&
+    +g.center[2].toFixed(2) === P.lateral &&
+    +(g.front / 100).toFixed(4) === P.frontShare
+      ? '已用于仿真'
+      : '应用质量、重心与轮荷'
   scene.focus(panel === 'parts' ? selectedPart : null, showCG && !explosion)
 }
 function mechanical() {
@@ -837,6 +923,8 @@ function mechanical() {
     const g = layout(P)
     P.mass = Math.round(g.mass)
     P.h = +mm(g.center[1])
+    P.lateral = +g.center[2].toFixed(2)
+    P.frontShare = +(g.front / 100).toFixed(4)
     reset()
     geoCheck()
   })
@@ -863,12 +951,13 @@ function mechanical() {
 }
 function parts() {
   let files = scene.files()
-  for (const name of ['shell_front', 'shell_rear', 'drive_jig', 'crank_1', 'thigh_1', 'shin_1'])
-    files[name + '.step'] = stepSolid(name, files[name + '.stl'])
+  for (const name of solidParts) files[name + '.step'] = stepSolid(name, files[name + '.stl'])
+  files['传动.svg'] = diagram()
+  files['传动轴.json'] = JSON.stringify({ origin: 'rear axle, mm', shafts }, null, 2)
   files['BOM.csv'] = bom(P)
   files['装配检查.json'] = JSON.stringify({ unit: 'mm', checks: inspect(P), estimate: layout(P) }, null, 2)
   files['装配说明.txt'] =
-    '以毫米为单位。先装前后轮，后轴中心至曲柄轴 70，三只模数 1 齿轮依次为 20、50、20 齿，中心距各 35。曲柄相差 180°，大腿上端固定至髋轴，小腿经膝轴接踏轴。左右件为镜像安装。装配 STL 为参考网格，不宜直接整车打印。板件孔需试印补偿，需另配轴套和传动锁固。STEP 为三角面边界实体，与同名 STL 一致，曲柄和腿杆各打印两件。两半壳轴向走线，接缝和紧固结构需自行试配。查看装配检查.json，负值为干涉，检查未覆盖所有零件。' +
+    '以毫米为单位。以后轴为原点。模数 1，齿宽 4，分度圆中心面 Z=19。电机轴 (-24,18) 装 20 齿小齿轮，后轴 (0,0) 锁紧 40 齿轮与后轮。惰轮 30 齿在 (35,0) 固定销上自由旋转。曲柄轴 (70,0) 锁紧 40 齿轮。前叉转向采用双 14 mm 摇臂与孔距 34 mm 拉杆。曲柄相差 180°，大腿上端固定至髋轴，小腿经膝轴接踏轴。左右件为镜像安装。装配 STL 为参考网格，不宜直接整车打印。板件孔需试印补偿，需另配轴套和传动锁固。STEP 为三角面边界实体，与同名 STL 一致，两侧曲柄采用相反的 D 孔定位，各取一件。腿杆各取两件。后轴与曲柄轴的轴承段为圆轴，传力段保留 D 形平面，另配止推环和轴向锁紧件。两半壳轴向走线，接缝和紧固结构需自行试配。查看装配检查.json，负值为干涉，检查未覆盖所有零件。' +
     (inspect(P).some((r) => r.gap <= 0) ? '当前尺寸存在接触或干涉，请先调整。' : '')
   files['装配.svg'] = assembly()
   files['尺寸.json'] = JSON.stringify(P, null, 2)
@@ -882,7 +971,7 @@ function assembly() {
     phi = Math.atan2(-86, 22 + P.r) + Math.acos((P.a ** 2 + d ** 2 - P.b ** 2) / (2 * P.a * d)),
     x = 48 + P.a * Math.cos(phi),
     y = H + P.a * Math.sin(phi)
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="820" viewBox="0 0 400 293"><rect width="100%" height="100%" fill="white"/><g transform="translate(81,200) scale(1,-1)" stroke="#123f50" stroke-width="1" fill="none"><circle cy="${R}" r="${R}"/><circle cx="${F}" cy="${R}" r="${R}"/><path d="M0 ${R}L48 ${H}L70 ${R}H0M48 ${H - 23}L${F} ${R + 65}V${R}M70 ${R}L${F} ${R + 65}" stroke-width="3"/><circle cx="70" cy="${R}" r="${P.r}" stroke-dasharray="3 1"/><path d="M48 ${H}L${x} ${y}L${70 + P.r} ${R}H70" stroke="#e98320" stroke-width="4"/><path d="M0 -5v-10M${F} -5v-10M0 -10H${F}M-66 0h12M-66 ${2 * R}h12M-60 0V${2 * R}"/></g><g font-family="sans-serif" font-size="7" fill="#183c48"><text x="15" y="18" font-size="10">PB-01　侧视装配基准　/　mm</text><text x="104" y="${200 - H - 7}">髋轴 (48, ${H})</text><text x="12" y="84">Ø ${2 * R}</text><text x="157" y="220">轴距 ${F}</text><text x="18" y="242">后轴 (0, ${R})　曲柄轴 (70, ${R})　前轴 (${F}, ${R})</text><text x="18" y="256">曲柄 R${P.r}　大腿孔距 ${P.a}　小腿孔距 ${P.b}　左右相位差 180°</text><text x="18" y="271">原点为后轴正下方接地点。侧视运动草图，非加工公差图。</text></g></svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="820" viewBox="0 0 400 293"><rect width="100%" height="100%" fill="white"/><g transform="translate(81,200) scale(1,-1)" stroke="#123f50" stroke-width="1" fill="none"><circle cy="${R}" r="${R}"/><circle cx="${F}" cy="${R}" r="${R}"/><path d="M0 ${R}L48 ${H}L70 ${R}H0M48 ${H - 23}L${F} ${R + 65}V${R}M70 ${R}L${F} ${R + 65}" stroke-width="3"/><circle cx="70" cy="${R}" r="${P.r}" stroke-dasharray="3 1"/><path d="M48 ${H}L${x} ${y}L${70 + P.r} ${R}H70" stroke="#e98320" stroke-width="4"/><path d="M0 -5v-10M${F} -5v-10M0 -10H${F}M-66 0h12M-66 ${2 * R}h12M-60 0V${2 * R}"/></g><g font-family="sans-serif" font-size="7" fill="#183c48"><text x="15" y="18" font-size="10">PB-01　侧视装配基准　/　mm</text><text x="104" y="${200 - H - 7}">髋轴 (48, ${H})</text><text x="12" y="84">Ø ${2 * R}</text><text x="157" y="220">轴距 ${F}</text><text x="18" y="242">后轴 (0, ${R})　曲柄轴 (70, ${R})　前轴 (${F}, ${R})</text><text x="18" y="256">曲柄 R${P.r}　大腿孔距 ${P.a}　小腿孔距 ${P.b}　左右相位差 180°</text><text x="18" y="271">原点为后轴正下方接地点。侧视运动草图，传动尺寸见传动轴.json。</text></g></svg>`
 }
 const subset = (p) => Object.fromEntries(Object.entries(ASSETS).filter(([k]) => k.startsWith(p)))
 function electric(layout = false) {
@@ -1082,7 +1171,7 @@ function suite() {
   let results = batch(P)
   popup(
     '批量稳定性测试',
-    '<p>每组 4 秒，侧推初值 ' +
+    '<p>每组 4 秒。终点车速误差需在 0.025 m/s 以内，舵角误差需在 1.5° 以内。侧推初值 ' +
       P.pulse.toFixed(2) +
       ' N·m。当前限制 ' +
       P.limit +
@@ -1101,7 +1190,13 @@ function suite() {
             ' / ' +
             r.marginRPM.toFixed(0) +
             '</td><td>' +
-            (r.trip ? r.time.toFixed(3) + ' s ' + r.trip : '完成') +
+            (r.trip
+              ? r.time.toFixed(3) + ' s ' + r.trip
+              : !r.tracking
+                ? '车速或舵角未达标'
+                : r.recovery >= 2.8
+                  ? '未恢复'
+                  : '完成') +
             '</td></tr>',
         )
         .join('') +
@@ -1145,6 +1240,7 @@ function optimize() {
       P.kd = tests[0].kd
       C.on = true
       imported = null
+      drivetrain = false
       tuning = true
       setCommand(0.24, 0)
       $('modal').close()
