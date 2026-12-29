@@ -955,3 +955,72 @@ th {
     font-size: 11px;
   }
 }
+.session {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #ffffffc9;
+  border: 1px solid #d7e5e5;
+  border-radius: 10px;
+  padding: 2px 10px 2px 3px;
+}
+.session .flat {
+  color: var(--teal);
+  font-size: 13px;
+}
+.session #power {
+  font:
+    12px Consolas,
+    monospace;
+}
+.profile {
+  background: #ecf7f5;
+  color: #006f68;
+  border: 1px solid #c9e6e1;
+  border-radius: 7px;
+  font-size: 13px;
+  padding: 4px 7px;
+}
+@media (max-width: 1360px) {
+  .session {
+    left: auto;
+    right: 82px;
+    transform: none;
+  }
+}
+@media (max-width: 1100px) {
+  .session #power {
+    display: none;
+  }
+  .session {
+    padding-right: 3px;
+  }
+}
+@media (max-width: 900px) {
+  .session {
+    top: 62px;
+    left: 14px;
+    right: auto;
+    background: none;
+    border: 0;
+    padding: 0;
+  }
+  .session .flat {
+    padding: 0;
+  }
+  .head .line {
+    gap: 1px;
+  }
+}
+@media (max-width: 540px) {
+  dialog .buttons {
+    flex-wrap: wrap;
+  }
+  .session {
+    top: 67px;
+  }
+}

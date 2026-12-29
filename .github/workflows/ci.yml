@@ -17,3 +17,25 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: git diff --exit-code --stat -- index.html
+      - name: Prepare static simulator
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        run: mkdir site && cp index.html site/
+      - uses: actions/upload-pages-artifact@v4
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        with:
+          path: site
+  pages:
+    needs: simulator
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency: pages
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

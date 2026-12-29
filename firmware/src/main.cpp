@@ -5,13 +5,14 @@
 #include <SimpleFOC.h>
 #include <esp_system.h>
 #include "remote.h"
+#include "profile.h"
 #ifndef BENCH_VALIDATED
 #define BENCH_VALIDATED 0
 #endif
 // Confirm pinout, power rails, current gain, signs, encoder counts, ratings and guards on the actual rig.
 constexpr int U=4,V=5,W=6,EN=7,IN1=15,IN2=16,SERVO=17,EA=18,EB=8,IMU=9,MAG=10,SLEEP_PIN=14,KEY=42,FAULT_IN=41;
-constexpr float Kt=.042f, KA=3.2f, KD=.26f, KW=.00018f, torqueCap=.025f;
-constexpr float rpmTrip=800, wheelCounts=360, wheelCirc=.314159f;
+constexpr float Kt=pb::Kt, KA=pb::kp, KD=pb::kd, KW=pb::kw*.001f, torqueCap=pb::limit*.001f;
+constexpr float rpmTrip=pb::rpmMax, wheelCounts=360, wheelCirc=pb::radius*.002f*PI;
 constexpr int motorSign=1,encSign=1,servoSign=1;
 BLDCMotor motor(7);
 BLDCDriver3PWM driver(U,V,W,EN);
@@ -35,6 +36,7 @@ void record(uint32_t now){
  head=(head+1)%2000;countLog=min(countLog+1,2000);
 }
 void dump(){
+ Serial.printf("#PB01,firmware,bench,%d,%d,command,ms-to-s,1.1\n",pb::limit,pb::rpmMax);
  Serial.println("time_s,theta_deg,gyro_dps,wheel_rpm,torque_mNm,speed_mps,steer_deg,ref_deg");
  for(int i=0;i<countLog;i++){auto &s=history[(head+2000-countLog+i)%2000];
  Serial.printf("%.3f,%.4f,%.4f,%.2f,%.3f,%.4f,%.2f,%.3f\n",.001*s.ms,s.theta,s.gyro,s.rpm,s.torque,s.speed,s.steer,s.reference);}
@@ -75,10 +77,10 @@ void off(int reason){
 bool initDrive(){
  if(!BENCH_VALIDATED||digitalRead(KEY)||!digitalRead(FAULT_IN))return false;
  sensor.init(&SPI);motor.linkSensor(&sensor);
- driver.voltage_power_supply=11.1;driver.voltage_limit=4;
+ driver.voltage_power_supply=pb::bus;driver.voltage_limit=4;
  if(!driver.init())return false;motor.linkDriver(&driver);
  current.linkDriver(&driver);motor.voltage_sensor_align=.8;motor.current_limit=torqueCap/Kt;
- motor.voltage_limit=3;motor.torque_controller=TorqueControlType::foc_current;
+ motor.voltage_limit=pb::voltageLimit;motor.torque_controller=TorqueControlType::foc_current;
  motor.controller=MotionControlType::torque;
  motor.PID_current_q.P=motor.PID_current_d.P=1;
  motor.PID_current_q.I=motor.PID_current_d.I=40;
@@ -96,7 +98,7 @@ void network(void*){
  web.on("/drive",HTTP_POST,[]{
  if(!web.hasHeader("X-PB")||web.header("X-PB")!="1"){web.send(403);return;}
  if(web.hasArg("stop"))stopCmd=true;
- speedCmd=constrain(web.arg("v").toInt(),-200,200);steerCmd=constrain(web.arg("d").toInt(),-10,10);lastPacket=millis();
+ speedCmd=constrain(web.arg("v").toInt(),-int(pb::maxSpeed*1000),int(pb::maxSpeed*1000));steerCmd=constrain(web.arg("d").toInt(),-pb::maxSteer,pb::maxSteer);lastPacket=millis();
  char buf[120];snprintf(buf,sizeof buf,"%d,%d,%d,%d,%d",int(armed),int(fault),int(angleMd),int(rpmOut),int(speedOut));
  web.send(200,"text/plain",buf);});
  const char *headers[]={"X-PB"};web.collectHeaders(headers,1);web.begin();
@@ -124,26 +126,26 @@ void loop(){
  if(fault==1){delay(5);return;}
  if(armed&&(digitalRead(KEY)||!digitalRead(FAULT_IN)))off(5);
  if(armed){motor.loopFOC();motor.move(motorSign*tauCmd/Kt);}
- uint32_t us=micros(),du=us-last;if(du<2000)return;last=us;
+ uint32_t us=micros(),du=us-last;if(du<pb::periodUs)return;last=us;
  if(armed&&du>6000){off(6);return;}
  if(!sample(min(.01f,du*1e-6f))){off(1);return;}
  if(!armed){if(fault==2 && millis()-logged>=10){logged=millis();record(logged);}return;}
  uint32_t ms=millis();
  float om=motorSign*motor.shaft_velocity;rpm=om*(30.f/PI);rpmOut=rpm;
- if(fabsf(theta)>.14f||fabsf(rpm)>rpmTrip||!isfinite(om)){record(ms);off(7);return;}
+ if(fabsf(theta)>pb::tiltRad||fabsf(rpm)>rpmTrip||!isfinite(om)){record(ms);off(7);return;}
  if(ms-slow>=20){
  float dt=(ms-slow)*.001f;slow=ms;int32_t n=ticks;
  bikeSpeed=.7f*bikeSpeed+.3f*encSign*(n-prevTicks)*wheelCirc/(wheelCounts*dt);prevTicks=n;speedOut=bikeSpeed*1000;
- bool valid=ms-lastPacket<=300&&fabsf(rpm)<rpmTrip*.8f;
+ bool valid=ms-lastPacket<=pb::timeoutMs&&fabsf(rpm)<rpmTrip*pb::soft;
  float v=valid?speedCmd*.001f:0,d=valid?float(steerCmd):0;
- want+=constrain(v-want,-dt*.45f,dt*.45f);steer+=constrain(d-steer,-60*dt,60*dt);
+ want+=constrain(v-want,-dt*pb::accel,dt*pb::accel);steer+=constrain(d-steer,-pb::steerRate*dt,pb::steerRate*dt);
  float err=want-bikeSpeed;integral=constrain(integral+err*dt*2,-.35f,.35f);
  int pwm=constrain(int(1023*(err*2.4f+integral)),-600,600);
  if(fabsf(want)<.005f){integral=0;pwm=0;}
  ledcWrite(4,max(0,pwm));ledcWrite(5,max(0,-pwm));
  ledcWrite(6,(1500+servoSign*steer*10)*65535/20000);
  }
- ref=atanf(bikeSpeed*bikeSpeed*tanf(steer*DEG_TO_RAD)/(.18f*9.81f));
+ ref=atanf(bikeSpeed*bikeSpeed*tanf(steer*DEG_TO_RAD)/(pb::base*.001f*9.81f));
  tauCmd=constrain(KA*(theta-ref)+KD*gyro+KW*om,-torqueCap,torqueCap);
  if(ms-logged>=10){logged=ms;record(ms);}
 }

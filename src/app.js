@@ -43,6 +43,12 @@ import {
   Cuboid,
   Wind,
 } from 'lucide'
+import { preset } from './profile.js'
+import { tape, capture, finish, validate, applyEvent, encode, decode, batch, search } from './experiment.js'
+let recording = tape(),
+  replay = null,
+  cursor = 0,
+  logMeta = null
 const $ = (id) => document.getElementById(id)
 const ic = (icon, n = 17) =>
   '<svg width="' +
@@ -90,8 +96,8 @@ window.bootHtml =
   document.documentElement.outerHTML.replace(/<script>window\.phoneLinks=.*?<\/script>/, '')
 document.body.innerHTML = `<header><div class="logo">${logo}Pelican Lab</div><nav>${sections.map((n, i) => btn('n' + i, [Box, Layers, Cpu, CodeXml, ChartNoAxesCombined][i], n)).join('')}</nav><div class="right">${btn('help', CircleHelp, '', 'flat', '操作帮助')}${btn('export', Download, '导出工程', 'primary')}</div></header>
 <main><div class="workspace"><section class="stage" id="stage"><div id="viewport"></div>
-<div class="title"><div class="line"><h1>鹈鹕自平衡自行车</h1><span class="badge" id="status">运行中</span></div><div class="muted" style="margin-top:4px">PB-01　/　<span id="caption">动力学仿真</span></div></div>
-<div class="tools">${btn('home', Focus, '', 'square', '恢复视角')}${btn('grid', Grid3x3, '', 'square on', '显示或隐藏网格')}${btn('cut', ScanLine, '', 'square', '透视外壳')}${btn('snap', Camera, '', 'square', '保存模型截图')}${btn('full', Maximize, '', 'square', '全屏')}</div>
+<div class="title"><div class="line"><h1>鹈鹕自平衡自行车</h1><span class="badge" id="status">运行中</span></div><div class="muted" style="margin-top:4px">PB-01 · v1.1　/　<span id="caption">动力学仿真</span></div></div>
+<div id="session" class="session"></div><div class="tools">${btn('home', Focus, '', 'square', '恢复视角')}${btn('grid', Grid3x3, '', 'square on', '显示或隐藏网格')}${btn('cut', ScanLine, '', 'square', '透视外壳')}${btn('snap', Camera, '', 'square', '保存模型截图')}${btn('full', Maximize, '', 'square', '全屏')}</div>
 <div class="viewbar">${['视角', '侧视', '正视', '俯视'].map((n, i) => btn('view' + i, i ? null : Box, i ? n : '3D', i ? '' : 'on')).join('')}</div>
 <div class="tool">${btn('play', Pause, '', 'primary square', '暂停仿真')}${btn('reset', RotateCcw, '', 'square', '重置仿真')}<span class="mono" id="timer">00:00.00</span><i></i><select aria-label="仿真倍率" id="rate"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1.0×</option><option value="2">2.0×</option></select></div>
 <svg class="axis" viewBox="0 0 85 80" width="83"><g stroke-width="2.2" fill="none" stroke-linecap="round"><path stroke="#27975c" d="M39 46V14"/><path stroke="#e26550" d="M39 46l29 10"/><path stroke="#5388cf" d="M39 46L16 62"/></g><g font-size="11" font-weight="700"><text x="35" y="11" fill="#299657">Y</text><text x="70" y="62" fill="#d85443">X</text><text x="7" y="70" fill="#477bc7">Z</text></g><circle cx="39" cy="46" r="4" fill="#536c78"/></svg>
@@ -136,7 +142,7 @@ function archive(files, name) {
   )
 }
 function csv(data = rows) {
-  return header + '\n' + data.map((a) => a.map((x) => x.toFixed(6)).join(',')).join('\n')
+  return encode(data, P, data === imported ? logMeta : null)
 }
 const title = (ico, t, extra = '') =>
   '<div class="row head"><h2>' + ic(ico, 19) + t + '</h2>' + extra + '</div>'
@@ -185,9 +191,15 @@ function setPlay(v) {
   if (tab == 4) analysis()
 }
 function reset() {
+  recording = tape()
+  replay = null
+  cursor = 0
+  imported = null
+  logMeta = null
+  showSession()
   S = init()
   remain = 0
-  rows = [row(S)]
+  rows = [row(S, P)]
   setPlay(true)
 }
 const play = () => (S.fall ? reset() : setPlay(!running))
@@ -223,14 +235,22 @@ on('snap', () => {
   a.click()
 })
 function setCommand(v, w) {
-  C.speed = v
-  C.steer = w
+  C.speed = clamp(v, P.maxSpeed)
+  C.steer = clamp(w, P.maxSteer)
   sync('steer')
   sync('speed')
 }
 function control() {
   return (
-    title(SlidersHorizontal, '仿真控制', btn('restore', RotateCcw, '', 'flat', '恢复默认参数')) +
+    title(
+      SlidersHorizontal,
+      '仿真控制',
+      '<div class="line"><select class="profile" aria-label="模式" id="profile"><option value="demo">演示模式</option><option value="bench" ' +
+        (P.kind === 'bench' ? 'selected' : '') +
+        '>台架约束</option></select>' +
+        btn('restore', RotateCcw, '', 'flat', '恢复默认参数') +
+        '</div>',
+    ) +
     `<div class="tab">${btn('drive', null, '骑行控制', tuning ? '' : 'active')}${btn('tune', null, '物理参数', tuning ? 'active' : '')}</div>` +
     (tuning
       ? range('mass', '整车质量', 300, 950, 1, 'g') +
@@ -239,18 +259,39 @@ function control() {
         range('kp', '倾角增益 Kp', 0.1, 6, 0.05) +
         range('kd', '角速度阻尼 Kd', 0, 0.6, 0.01) +
         range('kw', '轮速反馈 Kw', 0, 0.6, 0.01, '×10⁻³') +
-        range('limit', '力矩上限', 10, 100, 1, 'mN·m') +
-        range('rpmMax', '转速保护', 400, 5000, 50, 'rpm') +
+        range('limit', '力矩上限', 10, P.kind === 'bench' ? 25 : 100, 1, 'mN·m') +
+        range('rpmMax', '转速保护', 400, P.kind === 'bench' ? 800 : 5000, 50, 'rpm') +
         range('wind', '周期扰动', 0, 4, 0.1, '×') +
-        '<p class="note">参数按 SI 单位计算，仅作用于仿真。额定转速需依据实际总成确认。</p>'
+        range('bus', '开路电压', 8, 12.6, 0.1, 'V') +
+        range('internal', '电池内阻', 0, 1, 0.01, 'Ω') +
+        range('R', '电机等效电阻', 0.5, 12, 0.1, 'Ω') +
+        range('Ke', '反电动势常数', 0.01, 0.1, 0.001, 'V·s/rad') +
+        range('noise', '姿态噪声幅度', 0, 0.2, 0.001, '°') +
+        range('lag', '传感延迟', 0, 40, 2, 'ms') +
+        range('random', '随机侧推幅度', 0, 3, 0.1, '×') +
+        range('seed', '随机种子', 1, 999, 1) +
+        '<p class="note">种子从重置后生效。电气参数是假设值，不能作为硬件额定值。</p>'
       : '<div class="drive">' +
         toggle('balance', '自平衡系统', C.on) +
-        range('speed', '目标速度', -0.5, 0.5, 0.01, 'm/s', '后退', '前进') +
-        range('steer', '前轮转角', -25, 25, 1, '°', '左转', '右转') +
+        range('speed', '目标速度', -P.maxSpeed, P.maxSpeed, 0.01, 'm/s', '后退', '前进') +
+        range('steer', '前轮转角', -P.maxSteer, P.maxSteer, 1, '°', '左转', '右转') +
         '<div class="buttons">' +
         btn('stop', CircleStop, '停车') +
         btn('center', Compass, '回正') +
-        '</div><div class="divide"><div class="row"><h3>侧向扰动</h3><small>脉冲 0.10 N·m</small></div><div class="buttons">' +
+        '</div><div class="divide"><div class="row"><h3>侧向扰动</h3><select class="profile" id="pulse" aria-label="侧推强度">' +
+        [0.02, 0.04, 0.06, 0.08, 0.1, 0.12]
+          .map(
+            (v) =>
+              '<option value="' +
+              v +
+              '" ' +
+              (v === P.pulse ? 'selected' : '') +
+              '>' +
+              v.toFixed(2) +
+              ' N·m</option>',
+          )
+          .join('') +
+        '</select></div><div class="buttons">' +
         btn('left', ArrowLeft, '向左推') +
         btn('right', ArrowRight, '向右推') +
         '</div></div><div class="divide">' +
@@ -279,8 +320,81 @@ function explode(n) {
 }
 function push(s) {
   if (S.fall) return
-  S.push += s * 0.1
+  S.push += s * P.pulse
   setPlay(true)
+}
+function showSession() {
+  $('session').innerHTML =
+    '<div class="line">' +
+    btn('experiment', Timer, replay ? '回放中 · 结束' : '实验记录', 'flat') +
+    '<span class="muted" id="power"></span></div>'
+  on('experiment', () => {
+    if (replay) {
+      replay = null
+      setPlay(false)
+      recording = tape()
+      reset()
+    } else sessions()
+  })
+}
+function sessions() {
+  popup(
+    '实验记录',
+    '<p>自动记录本次重置以来的每次输入、参数改动、随机种子和倍率。回放会从初始状态重新计算并在末尾暂停。</p><div class="buttons">' +
+      btn('saveTrial', Download, '保存 JSON', 'primary') +
+      btn('loadTrial', Upload, '导入实验') +
+      btn('replayTrial', Play, '重播本次') +
+      '</div><input type="file" hidden accept=".json" id="trialFile"><p class="warning" hidden id="trialError"></p>',
+  )
+  on('saveTrial', () => download(JSON.stringify(recording), 'PB01-experiment.json', 'application/json'))
+  on('replayTrial', () => startReplay(structuredClone(recording)))
+  on('loadTrial', () => $('trialFile').click())
+  $('trialFile').onchange = async (e) => {
+    try {
+      let f = e.target.files[0]
+      if (!f) return
+      if (f.size > 32e6) throw Error()
+      startReplay(JSON.parse(await f.text()))
+    } catch {
+      trialError('请使用本项目导出的实验 JSON（不超过 32 MB）')
+    }
+  }
+}
+function trialError(msg) {
+  $('trialError').hidden = false
+  $('trialError').textContent = msg
+}
+function startReplay(t) {
+  try {
+    validate(t)
+  } catch (e) {
+    trialError('无法回放，请检查版本、工况和时长。')
+    return
+  }
+  $('modal').close()
+  reset()
+  replay = t
+  rows = [row(S, t.events[0].p)]
+  showSession()
+  navigate(0)
+}
+function replayInput() {
+  const e = replay.events[cursor]
+  if (e?.at === S.ticks) {
+    const rebuild = Object.keys(P).some((k) => P[k] !== e.p[k])
+    applyEvent(S, P, C, e)
+    $('rate').value = e.rate
+    if (rebuild) scene.rebuild()
+    if (tab === 0) {
+      if (cursor === 0 || rebuild) controls()
+      else {
+        sync('steer')
+        sync('speed')
+        $('balance')?.setAttribute('aria-checked', C.on)
+      }
+    }
+    cursor++
+  }
 }
 function controls() {
   $('aside').innerHTML = control()
@@ -293,8 +407,18 @@ function controls() {
     tuning = true
     controls()
   })
+  $('profile').onchange = () => {
+    const kind = $('profile').value
+    Object.assign(P, preset(kind))
+    C.on = true
+    setCommand(Math.min(P.maxSpeed, 0.24), 0)
+    scene.rebuild()
+    controls()
+    reset()
+  }
+  if ($('pulse')) $('pulse').onchange = () => (P.pulse = +$('pulse').value)
   on('restore', () => {
-    Object.assign(P, defaults)
+    Object.assign(P, preset(P.kind))
     setCommand(0.24, 0)
     C.on = true
     setCut(false)
@@ -437,7 +561,7 @@ on('help', () =>
 )
 const held = new Set()
 function key(e) {
-  if (tab > 1 || e.target.matches('input,select') || e.ctrlKey || e.metaKey) return
+  if (replay || tab > 1 || e.target.matches('input,select') || e.ctrlKey || e.metaKey) return
   let k = e.key.toLowerCase()
   if (e.type === 'keydown' && !e.repeat && !$('modal').open) {
     if (k === ' ') {
@@ -467,11 +591,21 @@ function frame(now) {
   if (running) {
     remain += dt * Number($('rate').value)
     while (remain >= 0.002) {
+      if (replay) replayInput()
+      capture(recording, S, P, C, Number($('rate').value))
       step(S, P, C)
+      finish(recording, S)
       remain -= 0.002
       if (S.ticks % 5 === 0 || S.fall) {
-        rows.push(row(S))
+        rows.push(row(S, P))
         if (rows.length > 2000) rows.shift()
+      }
+      if (replay && (S.ticks >= replay.ticks || S.fall)) {
+        replay = null
+        showSession()
+        setPlay(false)
+        if (tab === 0) controls()
+        break
       }
       if (S.fall) {
         setPlay(false)
@@ -480,10 +614,19 @@ function frame(now) {
     }
   }
   if (tab < 2) scene.draw(S)
+  if ($('aside').inert !== !!replay) $('aside').inert = !!replay
   if (now - prev >= 70) {
     prev = now
     $('timer').textContent =
       String(Math.floor(S.t / 60)).padStart(2, '0') + ':' + (S.t % 60).toFixed(2).padStart(5, '0')
+    $('power').textContent =
+      (S.derate ? '降速 · ' : '') +
+      S.volts.toFixed(2) +
+      ' V  /  ' +
+      S.current.toFixed(2) +
+      ' A  /  ' +
+      S.emf.toFixed(2) +
+      ' V 反电势'
     let d = rows.slice(-500),
       v = row(S)
     metrics.forEach(([, unit, k, color, , dec], i) => {
@@ -494,9 +637,7 @@ function frame(now) {
   }
   requestAnimationFrame(frame)
 }
-navigate(0)
-reset()
-requestAnimationFrame(frame)
+
 function geoCheck() {
   let margin = P.a + P.b - Math.hypot(22, 86) - P.r,
     clear = P.radius - P.r - 12
@@ -631,14 +772,15 @@ function analysis() {
     '</div><div class="graph tall"><canvas id="big"></canvas></div><div id="report"></div>'
   $('aside').innerHTML =
     title(ChartSpline, '日志分析') +
-    '<p class="note">实时保留最近 20 秒的仿真记录。可导入本项目的实车串口 CSV，诊断依据为当前力矩与转速阈值。</p>' +
+    '<p class="note">实时保留最近 20 秒的仿真记录。可导入本项目的实车串口 CSV，优先读取采集时的阈值。</p><select id="legacy" class="profile wide" aria-label="旧版 CSV 配置"><option value="">旧 CSV 需手动指定限制</option><option value="bench">台架 · 25 mN·m / 800 rpm</option><option value="demo">演示 · 60 mN·m / 2400 rpm</option></select>' +
     btn('csv', Download, '导出当前 CSV', 'primary wide') +
     btn('import', Upload, '导入 CSV', 'wide') +
     '<input type="file" id="file" accept=".csv,text/csv" hidden>' +
     btn('live', Activity, '返回实时记录', 'wide') +
     btn('pauseLog', running ? Pause : Play, running ? '暂停仿真' : '继续仿真', 'wide') +
     '<p id="logError" class="warning" hidden></p><h3 class="divide">调参试验</h3><p class="note">比较相同侧推下候选增益的倾角均方根、恢复时间与限幅。结果只用于当前仿真。</p>' +
-    btn('opt', Settings2, '运行参数对比', 'wide')
+    btn('suite', Activity, '批量稳定性测试', 'wide') +
+    btn('opt', Settings2, '自动调参 · 25 组', 'wide')
   if (!imported)
     on('k4', () => {
       chosen = 4
@@ -658,34 +800,20 @@ function analysis() {
   on('pauseLog', play)
   on('import', () => $('file').click())
   on('opt', optimize)
+  on('suite', suite)
   $('file').onchange = async (e) => {
     try {
       let f = e.target.files[0]
       if (!f) return
       if (f.size > 8000000) throw Error()
-      let a = (await f.text()).trim().split(/\r?\n/),
-        keys = a
-          .shift()
-          .replace(/^\ufeff/, '')
-          .split(',')
-      let idx = header.split(',').map((k) => keys.indexOf(k))
-      if (idx.slice(0, 6).includes(-1)) throw Error()
-      let data = a.map((l) => {
-        let v = l.split(',')
-        return idx.map((i) => (i < 0 ? 0 : v[i]?.trim() ? Number(v[i]) : NaN))
-      })
-      if (
-        data.length < 2 ||
-        data.length > 50000 ||
-        data.some((r, i) => !r.every(Number.isFinite) || (i && r[0] <= data[i - 1][0]))
-      )
-        throw Error()
-      imported = data
+      const result = decode(await f.text(), $('legacy').value)
+      imported = result.data
+      logMeta = result.meta
       chosen = 0
       analysis()
-    } catch {
+    } catch (error) {
       $('logError').hidden = false
-      $('logError').textContent = '无法解析。请用本项目 CSV 表头和递增时间，最多 5 万行。'
+      $('logError').textContent = error.message || '请检查 CSV 文件大小和表头。'
     }
   }
   report()
@@ -694,14 +822,18 @@ function report() {
   analysisLast = performance.now()
   let data = imported || rows
   if (!data.length) return
-  let a = stats(data, P),
+  let a = stats(data, imported ? logMeta : P),
     m = metrics[chosen] || ['轨迹', 'm']
   $('logTitle').textContent = (imported ? '导入日志' : '实时记录') + ' · ' + m[0] + ' (' + m[1] + ')'
   $('period').textContent = data.length + ' 点 / ' + (data.at(-1)[0] - data[0][0]).toFixed(2) + ' s'
   if (chosen === 4) trajectory(data)
   else graph($('big'), data, m[2], m[3], true)
   $('report').innerHTML =
-    '<table><tr><th>倾角 RMS</th><th>峰值倾角</th><th>飞轮峰值</th><th>限幅占比</th></tr><tr><td>' +
+    '<p class="note">' +
+    (imported
+      ? logMeta.source + ' · ' + logMeta.signal + ' · ' + logMeta.limit + ' mN·m / ' + logMeta.rpmMax + ' rpm'
+      : '模拟输出 · ' + P.kind + ' · ' + P.limit + ' mN·m / ' + P.rpmMax + ' rpm') +
+    '</p><table><tr><th>倾角 RMS</th><th>峰值倾角</th><th>飞轮峰值</th><th>限幅占比</th></tr><tr><td>' +
     a.rms.toFixed(3) +
     '°</td><td>' +
     a.max(1).toFixed(2) +
@@ -712,31 +844,44 @@ function report() {
     '%</td></tr></table><h3 class="divide">波形诊断</h3>' +
     a.tips.map((t) => '<p class="note">' + t + '</p>').join('')
 }
-function optimize() {
-  let tests = []
-  for (let kp of [2, 2.8, 3.2, 4, 5])
-    for (let kd of [0.16, 0.22, 0.26, 0.32, 0.4]) {
-      let s = init(),
-        p = { ...P, kp, kd },
-        sum = 0,
-        recovery = 0,
-        sat = 0
-      for (let i = 0; i < 2000; i++) {
-        if (i === 500) s.push = 0.1
-        step(s, p, { speed: 0.24, steer: 0, on: true })
-        if (s.fall) break
-        sum += ((s.tilt * 180) / Math.PI) ** 2
-        if (i >= 500 && Math.abs(s.tilt) > 0.00349) recovery = s.t - 1
-        if (Math.abs(s.torque) * 1000 > 0.98 * p.limit) sat++
-      }
-      if (!s.fall) tests.push({ kp, kd, rms: Math.sqrt(sum / 2000), recovery, sat })
-    }
-  tests.sort((a, b) => a.rms - b.rms + 0.1 * (a.recovery - b.recovery) + 0.001 * (a.sat - b.sat))
+function suite() {
+  let results = batch(P)
   popup(
-    '候选增益对比',
-    '<p>每组仿真 4 秒，1 秒时向右推。按 RMS + 0.1 × 最后超出 ±0.2° 的相对秒数 + 0.001 × 限幅步数排序。排除触发保护的组合。</p>' +
+    '批量稳定性测试',
+    '<p>每组 4 秒，侧推初值 ' +
+      P.pulse.toFixed(2) +
+      ' N·m。当前限制 ' +
+      P.limit +
+      ' mN·m / ' +
+      P.rpmMax +
+      ' rpm。</p><table><tr><th>工况</th><th>峰值 °</th><th>峰值 rpm</th><th>结果</th></tr>' +
+      results
+        .map(
+          (r) =>
+            '<tr><td>' +
+            r.name +
+            '</td><td>' +
+            r.roll.toFixed(2) +
+            '</td><td>' +
+            r.peak.toFixed(0) +
+            '</td><td>' +
+            (r.trip ? r.time.toFixed(3) + ' s ' + r.trip : '完成') +
+            '</td></tr>',
+        )
+        .join('') +
+      '</table>' +
+      btn('saveSuite', Download, '导出试验结果', 'wide'),
+  )
+  on('saveSuite', () => download(JSON.stringify({ params: P, results }, null, 2), 'PB01-suite.json'))
+}
+function optimize() {
+  const all = search(P),
+    tests = all.filter((t) => !t.fails)
+  popup(
+    '自动调参 · ' + tests.length + ' / 25 组通过',
+    '<p>每组依次验证静止、双向侧推、倒车、左右转和随机扰动。剔除触发保护或末尾 0.2 秒内仍超出 ±0.2° 跟踪误差的候选。按误差 RMS、恢复时间和限幅率加权，分数越低越好。</p>' +
       (tests.length
-        ? '<table><tr><th>Kp / Kd</th><th>RMS</th><th>恢复</th><th>限幅</th></tr>' +
+        ? '<table><tr><th>Kp / Kd</th><th>七项平均分</th><th>峰值 rpm</th></tr>' +
           tests
             .slice(0, 5)
             .map(
@@ -746,18 +891,18 @@ function optimize() {
                 ' / ' +
                 t.kd +
                 '</td><td>' +
-                t.rms.toFixed(3) +
-                '°</td><td>' +
-                (t.recovery >= 2.99 ? '未恢复' : t.recovery.toFixed(2) + 's') +
+                t.score.toFixed(3) +
                 '</td><td>' +
-                (t.sat / 20).toFixed(1) +
-                '%</td></tr>',
+                t.peak.toFixed(0) +
+                '</td></tr>',
             )
             .join('') +
           '</table>' +
-          btn('best', Settings2, '应用第一组并重新仿真', 'primary wide')
-        : '<p>没有通过保护测试的组合。</p>'),
+          btn('best', Settings2, '应用最优组并重新仿真', 'primary wide')
+        : '<p class="warning">没有通过全部工况的组合。请查看批量测试的停机原因。</p>') +
+      btn('saveTests', Download, '下载全部 175 项结果', 'wide'),
   )
+  on('saveTests', () => download(JSON.stringify({ params: P, all }, null, 2), 'PB01-search.json'))
   if (tests.length)
     on('best', () => {
       P.kp = tests[0].kp
@@ -772,7 +917,12 @@ function optimize() {
     })
 }
 on('export', () => {
-  let f = { ...ASSETS, 'simulation.json': JSON.stringify({ P, C, S }, null, 2), 'telemetry.csv': csv() }
+  let f = {
+    ...ASSETS,
+    'experiment.json': JSON.stringify(recording),
+    'simulation.json': JSON.stringify({ P, C, S }, null, 2),
+    'telemetry.csv': csv(),
+  }
   for (let [k, v] of Object.entries(parts())) f['mechanical/' + k] = v
   f['index.html'] = window.bootHtml
   archive(f, 'Pelican-Lab-PB01')
@@ -782,6 +932,7 @@ if (window.phoneLinks && location.protocol === 'http:') {
     heartbeat,
     lastSent = 0
   link.onmessage = (e) => {
+    if (replay) return
     let { v, d, stop } = JSON.parse(e.data)
     clearTimeout(heartbeat)
     setCommand(v / 1000, d)
@@ -850,3 +1001,6 @@ function trajectory(data) {
     14,
   )
 }
+navigate(0)
+reset()
+requestAnimationFrame(frame)

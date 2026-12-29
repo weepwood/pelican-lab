@@ -1,24 +1,10 @@
-export const defaults = {
-  mass: 601,
-  h: 125.6,
-  J: 6.1,
-  kp: 3.2,
-  kd: 0.26,
-  kw: 0.18,
-  limit: 60,
-  rpmMax: 2400,
-  radius: 50,
-  base: 180,
-  r: 17,
-  a: 60,
-  b: 57,
-  wind: 1,
-}
+import { preset, limits } from './profile.js'
+export const defaults = preset('demo')
 export const rad = Math.PI / 180,
   clamp = (x, b) => Math.max(-b, Math.min(b, x))
 export const init = () => ({
   t: 0,
-  tilt: rad * 0.78,
+  tilt: 0.78 * rad,
   rate: 0,
   omega: 0,
   flyAngle: 0,
@@ -34,19 +20,37 @@ export const init = () => ({
   push: 0,
   fall: '',
   ticks: 0,
+  ref: 0,
+  history: [],
+  volts: 11.1,
+  current: 0,
+  emf: 0,
+  cmd: 0,
+  limited: 0,
+  rng: 0,
+  derate: false,
 })
 export const header =
-  'time_s,theta_deg,gyro_dps,wheel_rpm,torque_mNm,speed_mps,steer_deg,ref_deg,x_m,z_m,heading_deg,dist_m'
+  'time_s,theta_deg,gyro_dps,wheel_rpm,torque_mNm,speed_mps,steer_deg,ref_deg,x_m,z_m,heading_deg,dist_m,bus_V,emf_V,current_A,torque_cmd_mNm,limited,limit_mNm,limit_rpm'
+function random(s) {
+  s.rng = (Math.imul(s.rng, 1664525) + 1013904223) >>> 0
+  return (s.rng / 4294967296) * 2 - 1
+}
 export function step(s, p, c) {
-  const dt = 0.002,
-    m = p.mass / 1000,
-    h = p.h / 1000,
+  const q = limits(p),
+    dt = 0.002,
+    m = p.mass * 0.001,
+    h = p.h * 0.001,
     J = p.J * 1e-5,
     I = m * h * h + 0.0011
+  if (!s.ticks) s.rng = p.seed >>> 0
   s.ticks++
   s.t = s.ticks * dt
-  s.v += clamp((c.speed - s.v) * 6, 0.65) * dt
-  s.steer += clamp((c.steer * rad - s.steer) * 9, 1.8) * dt
+  s.derate = (Math.abs(s.omega) * 30) / Math.PI >= q.rpmMax * q.soft
+  const speed = s.derate ? 0 : clamp(c.speed, q.maxSpeed),
+    steer = s.derate ? 0 : clamp(c.steer, q.maxSteer)
+  s.v += clamp((speed - s.v) * 6, q.accel) * dt
+  s.steer += clamp((steer * rad - s.steer) * 9, q.steerRate * rad) * dt
   const yawRate = (s.v * Math.tan(s.steer)) / (p.base * 0.001),
     ay = s.v * yawRate,
     ref = Math.atan2(ay, 9.81)
@@ -56,10 +60,26 @@ export function step(s, p, c) {
   s.dist += Math.abs(s.v) * dt
   s.spin += (s.v * 1000 * dt) / p.radius
   s.frontSpin += (s.v * 1000 * dt) / p.radius / Math.cos(s.steer)
-  const u = c.on ? clamp(p.kp * (s.tilt - ref) + p.kd * s.rate + p.kw * 0.001 * s.omega, p.limit * 0.001) : 0
-  const drag = s.omega * 0.000002
-  s.torque += 0.42 * (u - s.torque)
-  const tr = s.torque - drag
+  // Reproducible, bounded error in the estimated roll and angular velocity.
+  const noise = p.noise * rad
+  s.history.push([s.tilt + noise * random(s), s.rate + noise * random(s) * 8])
+  if (s.history.length > 21) s.history.shift()
+  const [tilt, rate] = s.history[Math.max(0, s.history.length - 1 - Math.round(p.lag / 2))]
+  const impulse = random(s)
+  if (p.random && s.ticks % 750 === 0) s.push += impulse * p.random * 0.04
+  const demand = c.on ? p.kp * (tilt - ref) + p.kd * rate + p.kw * 0.001 * s.omega : 0
+  s.cmd = clamp(demand, q.limit * 0.001)
+  // Signed quasi-static q-axis model. No regenerative increase in pack voltage is credited.
+  s.emf = p.Ke * s.omega
+  const aux = 0.16 + 0.48 * Math.abs(s.v) + 0.04 * Math.abs(s.steer)
+  s.volts = Math.max(0, p.bus - p.internal * (aux + Math.abs(s.current)))
+  const vMax = Math.min(q.voltageLimit, s.volts)
+  const vQ = clamp((s.cmd / q.Kt) * p.R + s.emf, vMax)
+  const target = c.on ? clamp((vQ - s.emf) / p.R, (q.limit * 0.001) / q.Kt) : 0
+  s.limited = Number(Math.abs(demand) > q.limit * 0.001 || Math.abs(target * q.Kt - s.cmd) > 1e-7)
+  s.current += 0.42 * (target - s.current)
+  s.torque = q.Kt * s.current
+  const tr = s.torque - s.omega * 0.000002
   const disturb =
     p.wind * (0.0013 * Math.sin(5 * s.t) + 0.0008 * Math.sin(12 * s.t) + 0.0014 * Math.sin(s.spin * 2)) +
     s.push
@@ -70,10 +90,10 @@ export function step(s, p, c) {
   s.omega += (tr / J - acc) * dt
   s.flyAngle += s.omega * dt
   s.ref = ref
-  if ((Math.abs(s.omega) * 30) / Math.PI >= p.rpmMax) s.fall = '动量轮超速保护'
-  if (Math.abs(s.tilt) > rad * 29) s.fall = '车身失衡，已停机'
+  if ((Math.abs(s.omega) * 30) / Math.PI >= q.rpmMax) s.fall = '动量轮超速保护'
+  if (Math.abs(s.tilt) > q.tiltRad) s.fall = '车身失衡，已停机'
 }
-export const row = (s) => [
+export const row = (s, p = defaults) => [
   s.t,
   s.tilt / rad,
   s.rate / rad,
@@ -81,21 +101,30 @@ export const row = (s) => [
   s.torque * 1000,
   s.v,
   s.steer / rad,
-  (s.ref || 0) / rad,
+  s.ref / rad,
   s.x,
   s.z,
   s.yaw / rad,
   s.dist,
+  s.volts,
+  s.emf,
+  s.current,
+  s.cmd * 1000,
+  s.limited,
+  p.limit,
+  p.rpmMax,
 ]
 export function stats(rows, p) {
-  let max = (k) => Math.max(...rows.map((a) => Math.abs(a[k]))),
-    rms = Math.sqrt(rows.reduce((v, r) => v + r[1] ** 2, 0) / rows.length),
-    clip = (100 * rows.filter((r) => Math.abs(r[4]) >= 0.98 * p.limit).length) / rows.length
-  let tips = []
-  if (max(3) > p.rpmMax * 0.8) tips.push('飞轮转速接近上限。检查横向配重和传感器零点，减少持续外力。')
-  if (clip > 2) tips.push('输出频繁限幅。减小扰动或降低重心，核实电机可用力矩。')
-  if (max(1) > 8) tips.push('倾角较大。先确认平衡已开启、反馈方向正确，再在小扰动下调整比例和阻尼。')
-  if (max(2) > 20 && clip < 2) tips.push('角速度峰值偏高。可小幅提高 Kd，在相同扰动下比较。')
-  if (!tips.length) tips.push('这段记录中未见明显限幅或超速。可用相同侧推比较不同参数的恢复过程。')
+  const max = (k) => rows.reduce((m, r) => Math.max(m, Math.abs(r[k])), 0)
+  const rms = Math.sqrt(rows.reduce((v, r) => v + r[1] ** 2, 0) / rows.length)
+  let clip =
+    (100 * rows.filter((r) => r[16] ?? Math.abs(r[4]) >= 0.98 * (r[17] ?? p.limit)).length) / rows.length
+  const tips = []
+  if (rows.some((r) => Math.abs(r[3]) >= (r[18] ?? p.rpmMax) * 0.8))
+    tips.push('飞轮接近上限，检查配重、零点与卸载反馈。')
+  if (clip > 2) tips.push('出现输出限幅，检查电压余量、重心和可用力矩。')
+  if (max(1) > 8) tips.push('倾角偏大，核对反馈方向与初始姿态。')
+  if (max(2) > 20 && clip < 2) tips.push('角速度较高，可比较不同阻尼和传感器延迟。')
+  if (!tips.length) tips.push('当前窗口内未见明显限幅或超速。')
   return { max, rms, clip, tips }
 }

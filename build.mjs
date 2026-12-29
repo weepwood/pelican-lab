@@ -1,6 +1,8 @@
 import { build } from 'esbuild'
 import fs from 'node:fs'
 
+import { firmwareHeader } from './src/profile.js'
+fs.writeFileSync('firmware/src/profile.h', firmwareHeader())
 const read = (path) => fs.readFileSync(path, 'utf8').replaceAll('\r\n', '\n')
 const bundle = await build({
   entryPoints: ['src/app.js'],
@@ -32,6 +34,9 @@ const manifest = [
   'src/model.js',
   'src/scene.js',
   'src/sim.js',
+  'src/profile.js',
+  'src/experiment.js',
+  'firmware/src/profile.h',
   'src/style.css',
   'web/remote.html',
   'README.md',

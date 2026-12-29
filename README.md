@@ -2,9 +2,16 @@
 
 一只踩着踏板的鹈鹕，一辆靠动量轮保持平衡的自行车。你可以在浏览器里给车身一次侧推，比较控制器开启和关闭时的反应，再从曲线里找出差异。
 
-[下载离线仿真页面](https://github.com/weepwood/pelican-lab/releases/latest/download/Pelican-Lab.html) · [完整工程与 STL](https://github.com/weepwood/pelican-lab/releases/latest/download/Pelican-Lab-PB01.zip) · [版本记录](https://github.com/weepwood/pelican-lab/releases)
+[在线体验](https://weepwood.github.io/pelican-lab/) · [下载离线仿真页面](https://github.com/weepwood/pelican-lab/releases/latest/download/Pelican-Lab.html) · [完整工程与 STL](https://github.com/weepwood/pelican-lab/releases/latest/download/Pelican-Lab-PB01.zip) · [版本记录](https://github.com/weepwood/pelican-lab/releases)
 
 ![Pelican Lab 的三维模型、骑行控制和实时遥测](docs/preview.png)
+
+## v1.1 实验与复现
+
+- 在仿真控制中切换演示和台架约束。两者默认侧推都是 0.10 N·m，结果可能不同。台架档按固件限制电压、车速、舵角、力矩和倾角，达到转速上限的 80% 时目标车速归零并回正。原型电机端电压上限仅 3 V。
+- 在数据分析中运行七种工况，再比较 25 组增益。所有工况均完成且末尾回到参考角附近才会推荐。选择较轻的侧推可测试另一组工况。调参不会修改固件。
+- 实验记录可保存 JSON、导入、回放。按 2 ms 物理步记录输入变化和随机种子，暂停不计时。CSV 首行记录来源、阈值及力矩含义。旧日志需指定配置，缺列保留为空。
+- [共享配置](src/profile.js) 由构建脚本同步到固件头文件。电压降为估计电流乘内阻，反电动势为转速乘 Ke，传感器误差由固定种子与延迟队列模拟。此处为准静态模型，未对实物标定，也没有模拟开关波形、热衰退或实车碰撞。
 
 ## 开始使用
 
